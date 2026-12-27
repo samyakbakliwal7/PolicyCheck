@@ -24,3 +24,8 @@ chroma_db/
 
 # Raw court judgments contain personal data: never commit
 data/
+
+# Local Archify exports and NeMo scratch script
+/.archify/
+/archify.skill
+/learn_rails.py

@@ -21,7 +21,7 @@ Insurance makes a good test case because mistakes are costly:
 |---|---|---|
 | [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
-| LangChain + ChromaDB + OpenAI | The RAG application itself | ✅ In use |
+| LangChain + ChromaDB + Gemini + OpenAI | Gemini answers questions using documents retrieved with OpenAI embeddings | ✅ In use |
 
 ## Project structure
 
@@ -88,7 +88,8 @@ uv pip install -r requirements.txt
 
 Create a `.env` file in the project root:
 ```
-OPENAI_API_KEY=sk-...
+GOOGLE_API_KEY=...     # Gemini agent
+OPENAI_API_KEY=sk-...  # embeddings and guardrails
 KANOON_API_KEY=...     # only needed to download claim cases (paid API)
 ```
 

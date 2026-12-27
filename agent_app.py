@@ -22,7 +22,7 @@ from typing import Literal
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.errors import GraphRecursionError
 from nemoguardrails import RailsConfig
 from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
@@ -167,7 +167,7 @@ def make_agent(store, show_steps=False, guard_tools=True):
                        cases, "No matching cases found.")
 
     agent = create_agent(
-        model=ChatOpenAI(model="gpt-4o-mini", temperature=0),
+        model=ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite"),
         tools=[search_policy_documents, search_claim_cases],
         system_prompt=SYSTEM_PROMPT,
     )
@@ -181,7 +181,7 @@ def make_agent(store, show_steps=False, guard_tools=True):
             )
         except GraphRecursionError:
             return "Sorry, I couldn't complete that request. Please ask a more specific question."
-        return state["messages"][-1].content
+        return str(state["messages"][-1].text)
 
     return RunnableLambda(run)
 
