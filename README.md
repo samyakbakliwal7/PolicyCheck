@@ -20,6 +20,7 @@ Insurance makes a good test case because mistakes are costly:
 | Tool | Role | Status |
 |---|---|---|
 | [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
+| DeepEval | LLM evaluation metrics and test cases | Installed |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
 | LangChain + ChromaDB + Gemini + OpenAI | Gemini answers questions using documents retrieved with OpenAI embeddings | ✅ In use |
 

@@ -29,3 +29,7 @@ data/
 /.archify/
 /archify.skill
 /learn_rails.py
+
+# Local evaluation state
+.deepeval/
+.pytest_cache/
