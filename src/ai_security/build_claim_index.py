@@ -7,19 +7,18 @@ rebuilt from it every time (so it can never drift out of sync).
 Only the validated summary is embedded and stored. The raw judgment text never enters Chroma.
 
 Usage:
-    python build_claim_index.py
+    python -m ai_security.build_claim_index
 """
 
-import json
 import sqlite3
 
 import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
-from claim_models import ClaimCase
-from extract_cases import DB_PATH
-from store import CHROMA_DIR, embeddings
+from .claim_models import ClaimCase
+from .extract_cases import DB_PATH
+from .store import CHROMA_DIR, embeddings
 
 CLAIMS_COLLECTION = "claim_experiences"
 

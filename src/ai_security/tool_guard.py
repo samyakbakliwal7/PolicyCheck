@@ -14,17 +14,18 @@ import asyncio
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from dotenv import load_dotenv
 from nemoguardrails import RailsConfig
 from nemoguardrails.guardrails.iorails import IORails
 from nemoguardrails.rails.llm.options import RailStatus, RailType
 
-load_dotenv(Path(__file__).parent / ".env")  # the judge needs OPENAI_API_KEY
+from .paths import PROJECT_ROOT
+
+load_dotenv(PROJECT_ROOT / ".env")  # the judge needs OPENAI_API_KEY
 logging.getLogger("nemoguardrails").setLevel(logging.ERROR)  # IORails logs every check at INFO
 log = logging.getLogger("tool_guard")
-CONFIG = RailsConfig.from_path(str(Path(__file__).parent / "tool_guardrails"))
+CONFIG = RailsConfig.from_path(str(PROJECT_ROOT / "tool_guardrails"))
 
 
 def _messages(tool_name: str, arguments: dict, content: str) -> list[dict]:

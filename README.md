@@ -20,7 +20,7 @@ Insurance makes a good test case because mistakes are costly:
 | Tool | Role | Status |
 |---|---|---|
 | [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
-| DeepEval | LLM evaluation metrics and test cases | Installed |
+| [DeepEval](evals/deepeval/EXPERIMENTS.md) | Retrieval quality, product matching and latency experiments | In use |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
 | LangChain + ChromaDB + Gemini + OpenAI | Gemini answers questions using documents retrieved with OpenAI embeddings | ✅ In use |
 
@@ -28,28 +28,18 @@ Insurance makes a good test case because mistakes are costly:
 
 ```
 ai-security/
-├── insurance-docs/           # Insurer policy PDFs (not committed; see Setup)
-│
-├── ingest.py                 # PDFs → clean → chunk → embed → ChromaDB
-├── store.py                  # Shared: ChromaDB location, embeddings, how chunks are labelled
-├── agent_app.py              # The advisor: an agent that searches policies and real claim cases
-├── guardrails/
-│   ├── config.yml            # Which rails are on
-│   └── prompts.yml           # The input/output safety policies
-├── tool_guardrails/
-│   └── config.yml            # Tool-result rail: checks every search result before the LLM reads it
-├── tool_guard.py             # Runs the tool-result rail (NeMo IORails) on each search result
-│
-├── promptfoo-lab/
-│   └── redteam/              # promptfoo red team: config, provider that toggles guardrails, generated attacks
-│
-├── insurers.py               # Insurer names and aliases used across the app
-├── kanoon_client.py          # Indian Kanoon API client
-├── claim_models.py           # ClaimCase: the one shape every claim experience is stored in
-├── fetch_cases.py            # Download consumer commission judgments (cached, paid API)
-├── extract_cases.py          # Judgment → validated ClaimCase → SQLite (data/claim_cases.db)
-├── build_claim_index.py      # SQLite → ChromaDB collection "claim_experiences"
-└── requirements.txt          # Pinned direct dependencies
+├── src/ai_security/     # Agent, retrieval, guardrail integration and data pipelines
+├── tests/               # Offline Python tests
+├── evals/
+│   ├── deepeval/        # LLM evaluation cases and metrics
+│   └── promptfoo/       # Red-team configuration, provider and generated cases
+├── guardrails/          # NeMo input and output policies
+├── tool_guardrails/     # NeMo tool-result policy
+├── insurance-docs/      # Local PDFs and manifests
+├── data/                # Local judgments and SQLite database
+├── chroma_db/           # Local vector index
+├── pyproject.toml       # Package and pytest configuration
+└── requirements.txt     # Pinned direct dependencies
 ```
 
 ## How it works
@@ -84,7 +74,7 @@ The agent is limited to a fixed number of steps per question, so a confused or m
 
 ```bash
 uv venv && source .venv/bin/activate
-uv pip install -r requirements.txt
+uv pip install -e .
 ```
 
 Create a `.env` file in the project root:
@@ -92,32 +82,46 @@ Create a `.env` file in the project root:
 GOOGLE_API_KEY=...     # Gemini agent
 OPENAI_API_KEY=sk-...  # embeddings and guardrails
 KANOON_API_KEY=...     # only needed to download claim cases (paid API)
+OPENROUTER_PILOT_KEY=... # only needed for the retrieval evaluations
 ```
 
 Put the insurers' policy PDFs in `insurance-docs/`. Each PDF needs an entry in `insurance-docs/_manifest/`, and `ingest.py` only reads PDFs that have one.
 
 ```bash
-python ingest.py               # build the policy vector database (add --rebuild to recreate it)
-python agent_app.py            # chat with the guarded agent
-python agent_app.py --unguarded  # same agent without guardrails, for comparison
+python -m ai_security.ingest               # build the policy vector database (add --rebuild to recreate it)
+python -m ai_security.agent_app            # chat with the guarded agent
+python -m ai_security.agent_app --unguarded  # same agent without guardrails, for comparison
 ```
 
 To add real claim cases (each Indian Kanoon call costs money; `fetch_cases.py` caches everything and stops at a budget):
 
 ```bash
-python fetch_cases.py --pages 1     # download judgments
-python extract_cases.py             # judgment → validated ClaimCase → SQLite
-python build_claim_index.py         # SQLite → ChromaDB collection "claim_experiences"
+python -m ai_security.fetch_cases --pages 1     # download judgments
+python -m ai_security.extract_cases             # judgment → validated ClaimCase → SQLite
+python -m ai_security.build_claim_index         # SQLite → ChromaDB collection "claim_experiences"
 ```
+
+## Tests and evaluations
+
+Use the editable install above so the package can find the checkout's local data and NeMo configuration. Run these commands from the repository root.
+
+```bash
+python -m pytest                  # offline tests only
+python -m pytest evals/deepeval   # DeepEval checks, explicitly selected
+```
+
+The initial DeepEval check scores citation formatting on synthetic data without calling an LLM.
+
+The retrieval experiments are described in the [runbook](evals/deepeval/README.md) and [experiment log](evals/deepeval/EXPERIMENTS.md). They are offline tests with the plan name supplied, and the agent still uses its original search.
 
 ## Red teaming with promptfoo
 
 promptfoo is a Node.js tool. The `promptfoo` pip package is a thin wrapper, so you also need **Node.js 22.22 or newer** installed.
 
-`promptfoo-lab/redteam/provider.py` calls `agent_app.ask()`, and the config lists two targets, `guarded` and `unguarded`, so both get the same generated attacks.
+`evals/promptfoo/provider.py` calls `ai_security.agent_app.ask()`, and the config lists two targets, `guarded` and `unguarded`, so both get the same generated attacks.
 
 ```bash
-cd promptfoo-lab/redteam
+cd evals/promptfoo
 promptfoo redteam generate     # writes redteam.yaml; open it and read the attacks first
 promptfoo redteam run --env-file ../../.env
 promptfoo redteam report

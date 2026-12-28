@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from insurers import INSURER_NAMES
+from .insurers import INSURER_NAMES
 
 SCHEMA_VERSION = 2  # v2: commission includes the state/district; stricter relevance
 

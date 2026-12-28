@@ -19,7 +19,7 @@ __pycache__/
 # Insurer PDFs: large and third-party copyrighted, keep out of the repo
 insurance-docs/
 
-# Local vector database (rebuild with: python ingest.py)
+# Local vector database (rebuild with: python -m ai_security.ingest)
 chroma_db/
 
 # Raw court judgments contain personal data: never commit
@@ -33,3 +33,12 @@ data/
 # Local evaluation state
 .deepeval/
 .pytest_cache/
+
+# Editable package metadata
+*.egg-info/
+
+# Local evaluation notes
+/LLM_EVALS.md
+
+# Local golden datasets contain policy excerpts
+/evals/deepeval/datasets/

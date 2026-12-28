@@ -10,20 +10,20 @@ The raw judgments contain names, addresses and policy numbers. data/ is gitignor
 never commit it or share it.
 
 Usage:
-    python fetch_cases.py --pages 1                    # first results page per query (counts + a sample)
-    python fetch_cases.py --pages 10 --max-docs 150    # up to 10 pages per query, 150 new docs per insurer
-    python fetch_cases.py --insurer "Star Health" ...  # only one insurer
+    python -m ai_security.fetch_cases --pages 1                    # first results page per query (counts + a sample)
+    python -m ai_security.fetch_cases --pages 10 --max-docs 150    # up to 10 pages per query, 150 new docs per insurer
+    python -m ai_security.fetch_cases --insurer "Star Health" ...  # only one insurer
 """
 
 import argparse
 import json
 import re
-from pathlib import Path
 
-from insurers import BY_NAME, INSURERS
-from kanoon_client import BudgetExceeded, KanoonError, document, search, spent
+from .paths import PROJECT_ROOT
+from .insurers import BY_NAME, INSURERS
+from .kanoon_client import BudgetExceeded, KanoonError, document, search, spent
 
-DATA_DIR = Path(__file__).parent / "data" / "kanoon"
+DATA_DIR = PROJECT_ROOT / "data" / "kanoon"
 SEARCH_DIR = DATA_DIR / "search"
 DOC_DIR = DATA_DIR / "docs"
 RESULTS_PER_PAGE = 10

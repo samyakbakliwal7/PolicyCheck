@@ -3,14 +3,13 @@ Load every PDF in insurance-docs/ that has a manifest entry (insurance-docs/_man
 Run this once, and again whenever you add or change PDFs.
 
 Usage:
-    python ingest.py            # first time
-    python ingest.py --rebuild  # delete the existing collection and build it again
+    python -m ai_security.ingest            # first time
+    python -m ai_security.ingest --rebuild  # delete the existing collection and build it again
 """
 
 import json
 import sys
 from collections import Counter
-from pathlib import Path
 
 import chromadb
 from langchain_chroma import Chroma
@@ -18,10 +17,11 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 
-from insurers import INSURER_NAMES
-from store import CHROMA_DIR, COLLECTION, embeddings
+from .paths import PROJECT_ROOT
+from .insurers import INSURER_NAMES
+from .store import CHROMA_DIR, COLLECTION, embeddings
 
-DOCS_DIR = Path(__file__).parent / "insurance-docs"
+DOCS_DIR = PROJECT_ROOT / "insurance-docs"
 
 MANIFEST_DIR = DOCS_DIR / "_manifest"
 

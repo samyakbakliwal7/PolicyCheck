@@ -1,5 +1,5 @@
 # Direct dependencies only (pinned to the versions in .venv, Python 3.12).
-# Install with: pip install -r requirements.txt
+# Install with: uv pip install -e .
 
 # LLM + RAG
 langchain==1.5.2
@@ -16,6 +16,7 @@ nemoguardrails==0.25.0
 
 # LLM evaluations
 deepeval==4.3.7
+pytest==9.2.0
 
 # Red teaming (requires Node.js 22.22+)
 promptfoo==0.2.0

@@ -11,8 +11,8 @@ Agentic RAG (this file):  the LLM decides. It can rewrite the query, search one 
                               before the LLM sees it (tool_guard.py)
 
 Usage:
-    python agent_app.py               # chat with the guarded agent (shows each search it makes)
-    python agent_app.py --unguarded   # same agent, no guardrails
+    python -m ai_security.agent_app               # chat with the guarded agent (shows each search it makes)
+    python -m ai_security.agent_app --unguarded   # same agent, no guardrails
 """
 
 import sys
@@ -29,13 +29,13 @@ from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
 
 from langchain_chroma import Chroma
 
-from build_claim_index import CLAIMS_COLLECTION
-from ingest import load_manifest
-from insurers import INSURER_NAMES
-from store import CHROMA_DIR, HERE, embeddings, format_docs, open_store
-from tool_guard import filter_tool_results
+from .paths import PROJECT_ROOT
+from .build_claim_index import CLAIMS_COLLECTION
+from .ingest import load_manifest
+from .insurers import INSURER_NAMES
+from .store import CHROMA_DIR, embeddings, format_docs, open_store, search_policy_chunks
+from .tool_guard import filter_tool_results
 
-CHUNKS_PER_SEARCH = 4
 CASES_PER_SEARCH = 5
 
 # Max graph steps per question. Each search round = 2 steps (LLM call + tool call),
@@ -127,7 +127,7 @@ def make_agent(store, show_steps=False, guard_tools=True):
             # Accept every insurer so the model never substitutes a different one it has documents for
             return (f"NO DOCUMENTS: this app has no policy documents for {insurer}. Tell the user that plainly. "
                     f"Do NOT describe {insurer}'s policy from general knowledge or from another insurer's documents.")
-        docs = store.similarity_search(query, k=CHUNKS_PER_SEARCH, filter={"insurer": insurer})
+        docs = search_policy_chunks(store, query, insurer)
         return guarded("search_policy_documents", {"query": query, "insurer": insurer},
                        [format_docs([d]) for d in docs], "No matching text found.")
 
@@ -189,12 +189,12 @@ def make_agent(store, show_steps=False, guard_tools=True):
 @lru_cache
 def get_agent(guarded=True, show_steps=False):
     if not CHROMA_DIR.exists():
-        sys.exit("No vector database found. Run `python ingest.py` first.")
+        sys.exit("No vector database found. Run `python -m ai_security.ingest` first.")
     agent = make_agent(open_store(), show_steps, guard_tools=guarded)
     if not guarded:
         return agent
     # Same as before: guardrails wrap the whole agent (input rail → agent → output rail)
-    return RunnableRails(RailsConfig.from_path(str(HERE / "guardrails"))) | agent
+    return RunnableRails(RailsConfig.from_path(str(PROJECT_ROOT / "guardrails"))) | agent
 
 
 def ask(question: str, guarded: bool = True, show_steps: bool = False) -> str:

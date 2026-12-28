@@ -13,8 +13,8 @@ Security notes:
   long numbers are rejected by the ClaimCase validator.
 
 Usage:
-    python extract_cases.py            # process judgments not yet in the database
-    python extract_cases.py --redo     # process every cached judgment again
+    python -m ai_security.extract_cases            # process judgments not yet in the database
+    python -m ai_security.extract_cases --redo     # process every cached judgment again
 """
 
 import argparse
@@ -22,18 +22,18 @@ import html
 import json
 import re
 import sqlite3
-from pathlib import Path
 
 from langchain_openai import ChatOpenAI
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from claim_models import SCHEMA_VERSION, ClaimCase, Insurer, Outcome, RejectionCategory
-from fetch_cases import DOC_DIR
-from insurers import INSURERS
+from .paths import PROJECT_ROOT
+from .claim_models import SCHEMA_VERSION, ClaimCase, Insurer, Outcome, RejectionCategory
+from .fetch_cases import DOC_DIR
+from .insurers import INSURERS
 
-DB_PATH = Path(__file__).parent / "data" / "claim_cases.db"
+DB_PATH = PROJECT_ROOT / "data" / "claim_cases.db"
 MAX_CHARS = 60_000  # longer judgments are cut; the facts and the order are near the start and end
 
 

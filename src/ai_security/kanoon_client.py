@@ -11,12 +11,13 @@ Terms: any use of Indian Kanoon data (including RAG context) needs a visible
 import json
 import os
 from datetime import datetime
-from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent / ".env")
+from .paths import PROJECT_ROOT
+
+load_dotenv(PROJECT_ROOT / ".env")
 
 BASE_URL = "https://api.indiankanoon.org"
 TIMEOUT = 60
@@ -24,7 +25,7 @@ TIMEOUT = 60
 # Price per call in INR (https://api.indiankanoon.org/pricing/). Every call is logged to the
 # spend ledger, and calls are refused once BUDGET_INR is reached (override with KANOON_BUDGET_INR).
 PRICES = {"/search/": 0.50, "/doc/": 0.20, "/docmeta/": 0.02}
-LEDGER = Path(__file__).parent / "data" / "kanoon" / "spend.json"
+LEDGER = PROJECT_ROOT / "data" / "kanoon" / "spend.json"
 BUDGET_INR = float(os.environ.get("KANOON_BUDGET_INR", 400))
 
 
