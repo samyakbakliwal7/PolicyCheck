@@ -1,13 +1,19 @@
-# AI Security for RAG Applications
+# PolicyCheck
 
-A hands-on attempt to understand AI security for LLM and RAG (Retrieval-Augmented Generation) applications: how they fail, how they get attacked, and how guardrails and automated red-teaming can protect them.
+An AI advisor for Indian health insurance policies. You can use it to:
 
-The example application is a **health insurance advisor** for Indian policies. It is an **agent**: an LLM that decides what to search, and can search again, across two sources:
+- **Ask about a policy**: what is covered, waiting periods, limits and exclusions.
+- **Compare policies** across 19 insurers.
+- **See real disputes**: how similar claims were decided by consumer commissions.
+
+It is an **agent**: an LLM that decides what to search, and can search again, across two sources:
 
 - **Policy documents** from 19 insurers (policy wordings, prospectuses and brochures), searched per insurer.
-- **Real claim disputes**: decided consumer-commission cases from Indian Kanoon, reduced to validated summaries.
+- **Real claim disputes**: 682 decided consumer-commission cases from Indian Kanoon, reduced to validated summaries.
 
-Insurance makes a good test case because mistakes are costly:
+The project also covers AI security and evaluation: guardrails check what goes in and out of the agent, automated red-teaming attacks it, and retrieval quality is measured on a set of 200 questions.
+
+These matter because mistakes are costly:
 - A wrong answer about coverage or waiting periods can cost a customer a rejected claim.
 - Policy documents and conversations can contain personal data.
 - An advisor comparing insurers must stay neutral and must not invent features or promise claim approvals.
@@ -27,7 +33,7 @@ Insurance makes a good test case because mistakes are costly:
 ## Project structure
 
 ```
-ai-security/
+PolicyCheck/
 ├── src/ai_security/     # Agent, retrieval, guardrail integration and data pipelines
 ├── tests/               # Offline Python tests
 ├── evals/
