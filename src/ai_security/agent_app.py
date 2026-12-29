@@ -32,15 +32,13 @@ from langgraph.errors import GraphRecursionError
 from nemoguardrails import RailsConfig
 from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
 
-from langchain_chroma import Chroma
-
 from .paths import PROJECT_ROOT
 from .build_claim_index import CLAIMS_COLLECTION
 from .ingest import load_manifest
 from .insurers import INSURER_NAMES
 from .llm import chat_model
 from .search import search_plan
-from .store import CHROMA_DIR, embeddings
+from .store import matching, open_collection
 from .tool_guard import filter_tool_results
 
 CASES_PER_SEARCH = 5
@@ -172,8 +170,7 @@ def make_agent(show_steps=False, guard_tools=True):
         return guarded("search_policy_documents", {"query": query, "insurer": insurer, "plan": plan},
                        passages, "No matching text found.")
 
-    claims = Chroma(collection_name=CLAIMS_COLLECTION, embedding_function=embeddings(),
-                    persist_directory=str(CHROMA_DIR))
+    claims = open_collection(CLAIMS_COLLECTION)
 
     @tool
     def search_claim_cases(
@@ -187,13 +184,8 @@ def make_agent(show_steps=False, guard_tools=True):
         (e.g. "knee surgery pre-existing disease"). Optionally filter by insurer or outcome."""
         if show_steps:
             print(f"   ⚖️  cases [{insurer}/{outcome}]: {query}")
-        conditions = []
-        if insurer != "any":
-            conditions.append({"insurer": insurer})
-        if outcome != "any":
-            conditions.append({"outcome": outcome})
-        flt = {"$and": conditions} if len(conditions) > 1 else (conditions[0] if conditions else None)
-        found = claims.similarity_search(query, k=CASES_PER_SEARCH, filter=flt)
+        chosen = {k: v for k, v in (("insurer", insurer), ("outcome", outcome)) if v != "any"}
+        found = claims.similarity_search(query, k=CASES_PER_SEARCH, filter=matching(**chosen))
         cases = [
             f"[Case {m['decision_year']} | {m['commission']} | {m['insurer']} | {m['url']}]\n"
             f"Treatment: {m['condition']}\n"
@@ -235,8 +227,6 @@ def restore(graph, thread, history):
 @lru_cache
 def get_agent(guarded=True, show_steps=False):
     """(the LangGraph agent, the same agent wrapped in guardrails if guarded)"""
-    if not CHROMA_DIR.exists():
-        sys.exit("No vector database found. Run `python -m ai_security.ingest` first.")
     graph = make_agent(show_steps, guard_tools=guarded)
 
     def run(inputs: dict) -> str:

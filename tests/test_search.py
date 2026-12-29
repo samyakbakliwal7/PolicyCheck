@@ -5,6 +5,7 @@ from langchain_core.documents import Document
 
 from ai_security import search
 from ai_security.agent_app import choose_plans
+from ai_security.store import matching
 
 
 def doc(text):
@@ -15,12 +16,13 @@ def run(rerank):
     store = Mock()
     store.similarity_search.return_value = [doc(f"meaning {n}") for n in range(4)]
     texts = ["meaning 0", "maternity cover"]
-    store.get.return_value = dict(documents=texts, metadatas=[doc("").metadata] * 2)
+    rows = [(text, doc("").metadata) for text in texts]
     search.keyword_index.cache_clear()
-    with patch.object(search, "policy_store", return_value=store), patch.object(search, "rerank", rerank):
+    with patch.object(search, "policy_store", return_value=store), patch.object(search, "rerank", rerank), \
+            patch.object(search, "read_all", return_value=rows):
         found = [p.split("]\n")[1] for p in search.search_plan("A Gold maternity", "A", "Gold")]
     search.keyword_index.cache_clear()
-    assert store.similarity_search.call_args.kwargs["filter"] == {"$and": [{"insurer": "A"}, {"product": "Gold"}]}
+    assert store.similarity_search.call_args.kwargs["filter"] == matching(insurer="A", product="Gold")
     return found
 
 

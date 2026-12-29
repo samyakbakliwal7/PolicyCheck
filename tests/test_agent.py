@@ -20,8 +20,8 @@ def chat():
     """Start the real graph with scripted model replies and no guardrails."""
     def start(*replies):
         model = FakeModel(messages=iter(AIMessage(content=r) if not isinstance(r, AIMessage) else r for r in replies))
-        with patch.object(agent_app, "chat_model", return_value=model), patch.object(agent_app, "Chroma"), \
-                patch.object(agent_app, "embeddings"), patch.object(agent_app, "CHROMA_DIR"):
+        with patch.object(agent_app, "chat_model", return_value=model), \
+                patch.object(agent_app, "open_collection"):
             return agent_app.get_agent.__wrapped__(guarded=False)
     return start
 

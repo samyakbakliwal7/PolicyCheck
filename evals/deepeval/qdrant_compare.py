@@ -1,6 +1,6 @@
 """Does Qdrant, or a larger embedding model, find better passages? All 200 questions, app search pipeline (H2).
 
-chroma_small: today's app. Local Chroma, text-embedding-3-small
+chroma_small: local Chroma, text-embedding-3-small (what the app used at the time)
 qdrant_small: the same vectors copied to Qdrant, so only the database changes
 qdrant_large: Qdrant with text-embedding-3-large, so only the embedding model changes
 
@@ -14,15 +14,16 @@ import asyncio
 import os
 import random
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from statistics import mean, median
 from time import perf_counter, sleep
 
 from langchain_openai import OpenAIEmbeddings
-from qdrant_client import QdrantClient, models
+from qdrant_client import models
 
 from ai_security.llm import BASE_URL, KEY_NAME
-from ai_security.search import CANDIDATES, KEEP, keyword_index, plan_filter, policy_store, rerank
-from ai_security.store import format_docs
+from ai_security.search import CANDIDATES, KEEP, keyword_index, rerank
+from ai_security.store import format_docs, open_store, qdrant_client as client
 from ai_security.strip_plan import strip_plan
 from baseline import reference_product, save
 from depth import ROOT, load
@@ -34,9 +35,9 @@ SYSTEMS = ("chroma_small", "qdrant_small", "qdrant_large")
 OUT = ROOT / "runs/qdrant"
 
 
-def client():
-    return QdrantClient(url=os.environ["QDRANT_URL"].strip(), api_key=os.environ["QDRANT_API_KEY"].strip(),
-                        prefer_grpc=True, timeout=120, check_compatibility=False)
+@lru_cache
+def chroma():
+    return open_store()
 
 
 def collection(size):
@@ -56,7 +57,7 @@ def upload(size):
         for field in ("insurer", "product"):
             db.create_payload_index(name, f"metadata.{field}", models.PayloadSchemaType.KEYWORD)
     fields = ["documents", "metadatas"] + (["embeddings"] if size == "small" else [])
-    chunks = policy_store().get(include=fields)
+    chunks = chroma().get(include=fields)
     texts, metas = chunks["documents"], chunks["metadatas"]
     model = embedder(size)
 
@@ -90,7 +91,8 @@ def qdrant_search(db, size, vector, insurer, product, k=CANDIDATES):
 
 
 def chroma_search(vector, insurer, product, k=CANDIDATES):
-    hits = policy_store().similarity_search_by_vector(vector, k=k, filter=plan_filter(insurer, product))
+    hits = chroma().similarity_search_by_vector(
+        vector, k=k, filter={"$and": [{"insurer": insurer}, {"product": product}]})
     return [format_docs([d]) for d in hits]
 
 
@@ -102,7 +104,7 @@ def retrieve(goldens):
     db = client()
     queries = [g["input"] for g in goldens]
     vectors = {size: embedder(size).embed_documents(queries) for size in MODELS}
-    policy_store()
+    chroma()
 
     def one(i):
         path = OUT / f"search_{i + 1}.json"

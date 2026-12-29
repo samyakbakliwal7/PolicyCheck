@@ -246,10 +246,13 @@ Sections above that say the agent is unchanged describe the time of that experim
 
 Search setup H2 with the plan supplied. Only the database, then only the embedding model, changes. Judge: DeepSeek V4.1 Flash.
 
-| | Chroma, small (app) | Qdrant, small | Qdrant, large |
+| | Chroma, small | Qdrant, small | Qdrant, large |
 |---|---:|---:|---:|
 | Contextual recall | 96.0% | 96.0% | 96.5% |
 | Contextual precision | 94.4% | 94.4% | 95.1% |
+| Contextual relevancy | 0.413 | 0.418 | 0.417 |
+| Faithfulness | 0.973 | 0.991 | 0.978 |
+| Answer relevancy | 0.877 | 0.885 | 0.873 |
 | Reference text in the final 4 | 172 | 172 | 173 |
 | Reference text in the top 4 by meaning alone | 105 | 104 | 126 |
 | Reference text in the top 20 by meaning alone | 172 | 172 | 178 |
@@ -258,6 +261,11 @@ Search setup H2 with the plan supplied. Only the database, then only the embeddi
 
 Small to large, 95% range: recall +0.5 points (-0.5 to +1.8), precision +0.7 (-0.1 to +1.8).
 
-Decision: keep Chroma and small. Large is clearly better alone, but keyword search and the reranker make up the
-difference. Reconsider Qdrant if the app is hosted. Run with `qdrant_compare.py` (needs `qdrant-client`,
+The last three rows come from `rag_triad.py`, which wrote new answers for each setup. Chroma and Qdrant with small gave
+identical passages on 199 of 200 questions, so their differences there, including faithfulness, are variation between
+runs and not an effect of the database.
+
+Decision: keep small. Large is clearly better alone, but keyword search and the reranker make up the difference.
+The app now searches Qdrant because quality is equal and it can be hosted. Chroma stays as the local copy
+(`VECTOR_DB=chroma`). Run with `qdrant_compare.py` (needs `qdrant-client`,
 `QDRANT_URL` and `QDRANT_API_KEY`).

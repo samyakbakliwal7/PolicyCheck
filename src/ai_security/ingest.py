@@ -1,5 +1,6 @@
 """
 Load every PDF in insurance-docs/ that has a manifest entry (insurance-docs/_manifest/), split it into chunks, embed the chunks and store them in a local ChromaDB.
+Then run copy_to_qdrant.py, because the app searches Qdrant.
 Run this once, and again whenever you add or change PDFs.
 
 Usage:

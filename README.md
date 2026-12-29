@@ -28,7 +28,7 @@ These matter because mistakes are costly:
 | [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
 | [DeepEval](evals/deepeval/EXPERIMENTS.md) | Retrieval quality, product matching and latency experiments | In use |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
-| LangChain + ChromaDB + DeepSeek | DeepSeek V4.1 Flash answers and guards, using documents retrieved with OpenAI embeddings. All through OpenRouter | ✅ In use |
+| LangChain + Qdrant + DeepSeek | DeepSeek V4.1 Flash answers and guards, using documents retrieved with OpenAI embeddings. All through OpenRouter | ✅ In use |
 
 ## Project structure
 
@@ -43,7 +43,7 @@ PolicyCheck/
 ├── tool_guardrails/     # NeMo tool-result policy
 ├── insurance-docs/      # Local PDFs and manifests
 ├── data/                # Local judgments and SQLite database
-├── chroma_db/           # Local vector index
+├── chroma_db/           # Local copy of the vector index (the app searches Qdrant Cloud)
 ├── pyproject.toml       # Package and pytest configuration
 └── requirements.txt     # Pinned direct dependencies
 ```
@@ -88,13 +88,15 @@ uv pip install -e .
 Create a `.env` file in the project root:
 ```
 OPENROUTER_PILOT_KEY=... # all models: agent, guardrails, embeddings and evaluations
+QDRANT_URL=...           # Qdrant Cloud cluster the app searches
+QDRANT_API_KEY=...
 KANOON_API_KEY=...     # only needed to download claim cases (paid API)
 ```
 
 Put the insurers' policy PDFs in `insurance-docs/`. Each PDF needs an entry in `insurance-docs/_manifest/`, and `ingest.py` only reads PDFs that have one.
 
 ```bash
-python -m ai_security.ingest               # build the policy vector database (add --rebuild to recreate it)
+python -m ai_security.ingest               # build the local policy index in ChromaDB (add --rebuild to recreate it)
 python -m ai_security.agent_app            # chat with the guarded agent
 python -m ai_security.agent_app --unguarded  # same agent without guardrails, for comparison
 ```
@@ -104,8 +106,16 @@ To add real claim cases (each Indian Kanoon call costs money; `fetch_cases.py` c
 ```bash
 python -m ai_security.fetch_cases --pages 1     # download judgments
 python -m ai_security.extract_cases             # judgment → validated ClaimCase → SQLite
-python -m ai_security.build_claim_index         # SQLite → ChromaDB collection "claim_experiences"
+python -m ai_security.build_claim_index         # SQLite → local ChromaDB collection "claim_experiences"
 ```
+
+The app searches Qdrant. After building or changing either local index, copy both to Qdrant. The vectors are copied, not embedded again:
+
+```bash
+python -m ai_security.copy_to_qdrant
+```
+
+To search the local ChromaDB instead, for learning or offline testing, set `VECTOR_DB=chroma`. Qdrant suspends free clusters after a week without use and later deletes them. If that happens, reactivate or recreate the cluster and run the copy again.
 
 ## Tests and evaluations
 

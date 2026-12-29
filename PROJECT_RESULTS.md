@@ -45,7 +45,6 @@ Retrieval time went from about 0.3 to about 1 second.
 Tried and not adopted:
 - **Five passages instead of four:** tied, and costs more.
 - **Parent-child chunks:** precision 95.4% on 200, recall 96.6%, but less of the expected text. Not adopted.
-- **Qdrant instead of Chroma:** 199 of 200 questions got identical final passages. Qdrant Cloud took about 325 ms per search, local Chroma 16 ms.
 - **text-embedding-3-large instead of small** (all 200): recall 96.0% → 96.5%, precision 94.4% → 95.1%, both within noise. It is better on its own, but keyword search and the reranker already close the gap. (Judged by DeepSeek V4.1 Flash, so not comparable with the table above.)
 
 ## 4. Generator journey (correct passage given, no retriever)
@@ -73,6 +72,19 @@ A separate custom check (not DeepEval) marked 116 of 120 correct with the old in
 
 Faithfulness and answer relevancy do not show the difference, because an honest "I couldn't find it" scores well on both.
 
+### Database and embedding model (improved search, 200 questions)
+
+| Metric | Chroma + small | Qdrant + small (app now) | Qdrant + large |
+|---|---:|---:|---:|
+| Contextual recall | 96.0% | 96.0% | 96.5% |
+| Contextual precision | 94.4% | 94.4% | 95.1% |
+| Contextual relevancy | 0.413 | 0.418 | 0.417 |
+| Faithfulness | 0.973 | 0.991 | 0.978 |
+| Answer relevancy | 0.877 | 0.885 | 0.873 |
+| Vector search time, median | 16 ms | 325 ms | 326 ms |
+
+Quality is equal: Chroma and Qdrant gave identical passages on 199 of 200 questions, so small differences are variation between runs. The app uses Qdrant because it can be hosted. Chroma stays as a local copy.
+
 ## 6. What the app uses today
 
 | Change | In the app? |
@@ -80,6 +92,8 @@ Faithfulness and answer relevancy do not show the difference, because an honest 
 | DeepSeek V4.1 Flash for answers, guardrails and case extraction, through OpenRouter | Yes |
 | Embeddings through OpenRouter (same OpenAI model) | Yes |
 | Improved search | Yes |
+| Qdrant Cloud as the vector database | Yes |
+| Chat memory, with the input guardrail reading the whole chat | Yes |
 | Working out the plan from the question | Yes |
 | Shorter-answer instruction | Yes |
 

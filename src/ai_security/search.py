@@ -16,7 +16,7 @@ import requests
 
 from .bm25 import BM25
 from .llm import BASE_URL, KEY_NAME
-from .store import format_docs, open_store
+from .store import COLLECTION, format_docs, matching, open_collection, read_all
 from .strip_plan import strip_plan
 
 CANDIDATES = 20  # from each of the two searches
@@ -31,7 +31,7 @@ _opening = threading.Lock()
 
 @lru_cache
 def _store():
-    return open_store()
+    return open_collection(COLLECTION)
 
 
 def policy_store():
@@ -39,16 +39,12 @@ def policy_store():
         return _store()
 
 
-def plan_filter(insurer, product):
-    return {"$and": [{"insurer": insurer}, {"product": product}]}
-
-
 @lru_cache(maxsize=None)
 def keyword_index(insurer, product):
     """The plan's chunks with their labels, and a keyword index over them. Built on first use."""
     from langchain_core.documents import Document
-    found = policy_store().get(where=plan_filter(insurer, product), include=["documents", "metadatas"])
-    docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"], strict=True)]
+    rows = read_all(policy_store(), matching(insurer=insurer, product=product))
+    docs = [Document(page_content=text, metadata=meta) for text, meta in rows]
     return [format_docs([d]) for d in docs], BM25([d.page_content for d in docs])
 
 
@@ -72,7 +68,7 @@ def rerank(query, passages):
 
 def search_plan(query, insurer, product):
     """The best passages from one plan, each labelled with insurer, plan, file and page."""
-    by_meaning = policy_store().similarity_search(query, k=CANDIDATES, filter=plan_filter(insurer, product))
+    by_meaning = policy_store().similarity_search(query, k=CANDIDATES, filter=matching(insurer=insurer, product=product))
     labelled, keywords = keyword_index(insurer, product)
     pool = list(dict.fromkeys([format_docs([d]) for d in by_meaning]
                               + [labelled[n] for n in keywords.top(query, CANDIDATES)]))

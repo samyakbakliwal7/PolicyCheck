@@ -8,6 +8,7 @@ Only the validated summary is embedded and stored. The raw judgment text never e
 
 Usage:
     python -m ai_security.build_claim_index
+    python -m ai_security.copy_to_qdrant      # then copy it to Qdrant, which the app searches
 """
 
 import sqlite3
