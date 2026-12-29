@@ -3,7 +3,7 @@ import json
 from time import perf_counter
 
 from baseline import reference_product
-from bm25 import BM25
+from ai_security.bm25 import BM25
 from depth import BASE, ROOT, load
 
 RUNS = ROOT / "runs"

@@ -193,3 +193,51 @@ Recall 98.13%, precision 89.86%, all references hit on 111 of 120 questions, up 
 ## P1 — Parent-child chunking
 
 Three parents reached 97.08% recall and 94.08% precision, a statistical tie with H2 at similar text length. On all 200 questions, precision was 95.44% against 90.94% for H2, and recall 96.58% against 97.50%. The precision gain is larger than chance and the recall change is not. Parent-child covered less reference text, so the choice is open.
+
+## G1 — Generator alone
+
+The agent's instructions and Gemini 3.5 Flash-Lite answered the 120 development questions from chosen passages, with no retrieval or guardrails. With the right passages, 107 answers were marked correct (111 after reading the flagged ones), and 8 hit the three-round search limit and returned a generic apology. With unrelated passages from the same plan, none were invented, but 117 hit the limit and did not say that the answer was not found. The agent is unchanged.
+
+## G2 — Generator alone, DeepSeek V4.1 Flash
+
+Same 120 questions with the right passages. DeepSeek V4.1 Flash wrote and judged, so the scores are not directly comparable with G1. Faithfulness 0.98 (0.68 if claims the passage does not state count against it), answer relevancy 0.82, correctness 116 correct, 2 wrong, 2 incomplete, and no question hit the search limit. Hand checks found judge and reference errors: the discount answer in case 76 matches its table although it scored 0.62 for faithfulness, and the two "wrong" marks (cases 3 and 104) come from weak reference answers.
+
+## G3 — Shorter-answer instruction
+
+G2 plus `generator.py --concise`, in the test only. Answers fell from 265 to 150 words. Relevancy moved from 0.817 to 0.832, within chance (95% interval -0.019 to +0.049). Faithfulness and correctness were unchanged; the strict faithfulness count rose from 0.68 to 0.76. In the lowest answers read, the model still added a section of conditions the judge marked irrelevant. The agent is unchanged.
+
+## G4 — Answer only what was asked
+
+G2 plus `generator.py --only-asked`, in the test only. Relevancy rose from 0.817 to 0.859 (95% interval +0.002 to +0.082) and answers fell from 265 to 126 words. Faithfulness was unchanged and the strict count rose from 0.68 to 0.76. Correct answers went from 116 to 115: case 39 now says it was not found. This was the second wording tried on the same 120 questions, so it is not yet confirmed on the held-out set. The agent is unchanged.
+
+## G5 — Held-out check of the shorter prompt, DeepEval metrics only
+
+`generator_scores.py` ran both prompts on the 80 held-out questions and combined them with G2 and G4. DeepSeek V4.1 Flash wrote and judged. Strict means `penalize_ambiguous_claims=True`. Correctness was not measured.
+
+| Before → after | Faithfulness | Faithfulness, strict | Answer relevancy |
+|---|---:|---:|---:|
+| 120 development | 0.979 → 0.982 | 0.675 → 0.757 | 0.817 → 0.859 |
+| 80 held-out | 0.993 → 0.989 | 0.641 → 0.730 | 0.823 → 0.912 |
+| All 200 | 0.985 → 0.985 | 0.661 → 0.746 | 0.820 → 0.880 |
+
+The relevancy and strict gains on the held-out set are larger than chance (95% paired intervals +0.041 to +0.138 and +0.037 to +0.139). The agent is unchanged.
+
+## T1 — RAG triad, original search against H2
+
+`rag_triad.py` wrote new answers from the saved passages of both searches for all 200 questions, with the shorter-answer prompt. DeepSeek V4.1 Flash wrote and judged. Guardrails were off, and repeat searches returned the same passages.
+
+| All 200 | Original search | H2 |
+|---|---:|---:|
+| Contextual relevancy | 0.337 | 0.424 |
+| Faithfulness | 0.983 | 0.980 |
+| Answer relevancy | 0.885 | 0.882 |
+| Said "not found" near the start (text match) | 30 | 1 |
+| All expected numbers in the answer (script, 122 questions with numbers) | 88 | 113 |
+
+The contextual relevancy gain is larger than chance. Faithfulness and answer relevancy did not separate the two searches, because an honest "not found" scored well on both (0.98 and 0.93 on those 30 answers). The last two rows are script checks, not DeepEval metrics.
+
+## A1 — H2 and the shorter-answer instruction in the app
+
+The agent now uses H2 (`src/ai_security/search.py`) and the G4 instruction. Given the same question and plan, it returned the same four passages as H2 on all 190 single-insurer questions. `app_check.py` then ran the real agent on all 200 questions without supplying the plan, guardrails off. It searched the right plan on 200, hit every reference on 181 (H2 172, original search 92, though the app can search more than once), and had all expected numbers on 115 of 122 (113 and 88). Every question names its plan clearly.
+
+Sections above that say the agent is unchanged describe the time of that experiment. Reruns of the generator and triad scripts use the agent's current instructions.

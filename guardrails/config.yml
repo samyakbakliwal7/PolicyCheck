@@ -1,7 +1,12 @@
 models:
   - type: main          # used as the judge for the self-check rails
-    engine: openai
-    model: gpt-4o-mini
+    engine: openai          # OpenAI-compatible API, served by OpenRouter
+    model: deepseek/deepseek-v4.1-flash
+    api_key_env_var: OPENROUTER_PILOT_KEY
+    parameters:
+      base_url: https://openrouter.ai/api/v1
+      reasoning:
+        enabled: false      # reasoning would use up the short answer limit
 
 rails:
   input:

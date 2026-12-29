@@ -8,7 +8,7 @@ python evals/deepeval/generate_goldens.py --limit 1
 python evals/deepeval/generate_goldens.py
 ```
 
-Generation sends uncached clauses to DeepSeek V4 Flash via OpenRouter using OPENROUTER_PILOT_KEY from .env. Each golden can involve multiple billed requests. Existing drafts are reused by section number. Move the drafts aside before changing policy versions or regenerating.
+Generation sends uncached clauses to DeepSeek V4.1 Flash via OpenRouter using OPENROUTER_PILOT_KEY from .env. Each golden can involve multiple billed requests. Existing drafts are reused by section number. Move the drafts aside before changing policy versions or regenerating.
 
 Review each JSON file in datasets/drafts against the PDF. Check time limits, conditions and exceptions. Edit answers where necessary, then rebuild datasets/acko_goldens.json offline with the following command. This overwrites the combined file. Both drafts and the combined dataset stay local because they contain policy text.
 
@@ -24,7 +24,7 @@ Run `python evals/deepeval/inspect_retrieval.py --case 1` to embed one question 
 
 ## Retrieval baseline
 
-Run `python evals/deepeval/baseline.py` for the ten cases or add `--limit 1` to start with the first. Each new case calls OpenAI for the query embedding and sends the question, reference answer and ranked policy excerpts to DeepSeek V4 Flash through OpenRouter for judging. No agent response is generated.
+Run `python evals/deepeval/baseline.py` for the ten cases or add `--limit 1` to start with the first. Each new case embeds the query and sends the question, reference answer and ranked policy excerpts to DeepSeek V4.1 Flash for judging, all through OpenRouter. No agent response is generated.
 
 Each run under datasets/ stores the goldens and configuration in snapshot.json, retrieval results and verdicts in case_N.json, and mean scores in summary.json. Existing cases are reused. Use a new name such as `--run experiment_01` for any change to the search, index or judge. Compare the same cases and inspect verdicts, especially where the two metrics disagree.
 
@@ -64,7 +64,7 @@ The audit caches text by PDF digest. The allocation uses the original 64-file in
 
 ### Generation and review
 
-The following commands use metered APIs for missing batches and send selected excerpts to OpenRouter. Both passes use DeepSeek V4 Flash. The review is a separate call by the same model, not an independent human audit. Corrections in review_fixes.py belong to this frozen run only. Recheck them if regenerating. References, generated drafts and judge outputs stay local under the ignored datasets directory.
+The following commands use metered APIs for missing batches and send selected excerpts to OpenRouter. Both passes use DeepSeek V4.1 Flash. The frozen dataset and all scores recorded before 29 December 2026 used V4 Flash. The review is a separate call by the same model, not an independent human audit. Corrections in review_fixes.py belong to this frozen run only. Recheck them if regenerating. References, generated drafts and judge outputs stay local under the ignored datasets directory.
 
 ```bash
 python evals/deepeval/expand.py --generate
@@ -143,3 +143,18 @@ python evals/deepeval/final_exam.py --split test
 python evals/deepeval/parent_child.py --build --search --score
 python evals/deepeval/parent_child.py --split test --build --search --score
 ```
+
+## Generator alone
+
+`generator.py` tests the answer-writing step without retrieval. Every search returns passages chosen by the test: `right` uses the reference passages and `wrong` uses another topic from the same plan. DeepSeek V4.1 Flash writes and judges through OpenRouter.
+
+```bash
+python evals/deepeval/generator.py --evidence right
+python evals/deepeval/generator.py --evidence wrong
+```
+
+`generator_scores.py --prompt before|after` runs the 80 held-out questions, and `--report` combines all 200 using only DeepEval scores.
+
+`rag_triad.py --search original|improved` runs the RAG triad on all 200 saved retrievals, and `--report` compares them.
+
+`app_check.py` runs the real agent on all 200 questions without supplying the plan. Use a new `--name` to test a changed agent, because saved answers are reused.

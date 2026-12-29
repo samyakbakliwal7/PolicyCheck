@@ -1,4 +1,4 @@
-from evals.deepeval.bm25 import BM25
+from ai_security.bm25 import BM25
 
 
 def test_rare_exact_term_wins_and_unmatched_texts_are_left_out():

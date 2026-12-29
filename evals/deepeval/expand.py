@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 
 from audit_sources import OUT, ROOT
 
-MODEL = 'deepseek/deepseek-v4-flash'
+MODEL = 'deepseek/deepseek-v4.1-flash'
 SPLITS = {
     'development': [(0,), (2,), (6,), (9,12), (14,16), (25,), (26,), (33,35), (41,43), (52,55), (58,)],
     'test': [(4,), (18,21), (27,29), (31,), (37,39), (45,), (48,49), (60,62)],

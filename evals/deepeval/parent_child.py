@@ -78,9 +78,9 @@ def build():
 def search():
     import requests
     from ai_security.store import embeddings
-    from bm25 import BM25
+    from ai_security.bm25 import BM25
     from rerank_cohere import rerank
-    from strip_plan import strip_plan
+    from ai_security.strip_plan import strip_plan
     OUT.mkdir(exist_ok=True)
     parents, index = load(FOLDER / "parents.json"), open_index()
     goldens = load(GOLDENS)
@@ -133,7 +133,7 @@ def rank_h2_test():
     """H2 on the pools H1 received. Comparisons keep their H1 result, as on development."""
     import requests
     from rerank_cohere import rerank
-    from strip_plan import strip_plan
+    from ai_security.strip_plan import strip_plan
     out = RUNS / "h2_search_test"
     out.mkdir(exist_ok=True)
 

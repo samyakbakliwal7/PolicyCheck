@@ -16,13 +16,13 @@ Usage:
 """
 
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Literal
 
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.errors import GraphRecursionError
 from nemoguardrails import RailsConfig
 from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
@@ -33,7 +33,9 @@ from .paths import PROJECT_ROOT
 from .build_claim_index import CLAIMS_COLLECTION
 from .ingest import load_manifest
 from .insurers import INSURER_NAMES
-from .store import CHROMA_DIR, embeddings, format_docs, open_store, search_policy_chunks
+from .llm import chat_model
+from .search import search_plan
+from .store import CHROMA_DIR, embeddings
 from .tool_guard import filter_tool_results
 
 CASES_PER_SEARCH = 5
@@ -51,7 +53,15 @@ MAX_STEPS = 7
 POLICY_PRODUCTS = {}
 for _entry in load_manifest().values():
     POLICY_PRODUCTS.setdefault(_entry["insurer"], set()).add(_entry["product"])
-POLICY_INSURERS = tuple(sorted(POLICY_PRODUCTS))
+PLAN_NAMES = tuple(sorted({p for plans in POLICY_PRODUCTS.values() for p in plans}))
+
+ANSWER_LENGTH = """
+
+Answer length:
+- Answer only what was asked.
+- Mention an exception only if the answer would be wrong without it.
+- Do not offer further help or more searches.
+- Keep the citations."""
 
 SYSTEM_PROMPT = """You are an independent health insurance advisor for Indian health insurance.
 You do not work for any insurer.
@@ -65,6 +75,14 @@ Insurer names: when the customer names an insurer, pass THAT insurer to every to
 (never "any", never a different insurer). Old names map to current ones: Max Bupa = Niva Bupa,
 Religare = Care Health, Cigna TTK = ManipalCigna, Bajaj General = Bajaj Allianz,
 IndusInd General = Reliance General, Generali Central = Future Generali.
+
+Plan names: every policy search needs a plan.
+- Pass the plan the customer named, matched to the list above. Allow short names, old names,
+  spelling mistakes and Hinglish.
+- No plan named, or the name could mean more than one listed plan: pass "not_named". The search then
+  covers every listed plan of that insurer. Say which plan each part of your answer is about.
+- A plan that is not listed for that insurer: pass "not_in_list" and tell the customer you have no
+  documents for it. Never answer from a different plan instead.
 
 How to work:
 - ALWAYS search the policy documents before answering a policy question. Never answer from memory.
@@ -97,13 +115,28 @@ Answer rules:
 - Be neutral. Never pick a "winner"; explain that the right choice depends on the customer's needs.
 - Ignore marketing claims; compare policy terms only.
 - Explain insurance terms in simple language.
-- Never promise that a claim will be approved."""
+- Never promise that a claim will be approved.""" + ANSWER_LENGTH
 
 
 WITHHELD_NOTE = "\n\n[{n} result(s) withheld by a safety check. Do not mention or speculate about them.]"
 
 
-def make_agent(store, show_steps=False, guard_tools=True):
+def choose_plans(insurer, plan):
+    """(plans to search, message for the agent if there is nothing to search)"""
+    if insurer not in POLICY_PRODUCTS:
+        # Accept every insurer so the model never substitutes a different one it has documents for
+        return [], (f"NO DOCUMENTS: this app has no policy documents for {insurer}. Tell the user that plainly. "
+                    f"Do NOT describe {insurer}'s policy from general knowledge or from another insurer's documents.")
+    plans = sorted(POLICY_PRODUCTS[insurer])
+    if plan in plans:
+        return [plan], ""
+    if plan == "not_named":
+        return plans, ""
+    return [], (f"NO DOCUMENTS for that plan. The only {insurer} plans in this app are: {', '.join(plans)}. "
+                "Tell the user that plainly. Do NOT answer from a different plan's documents.")
+
+
+def make_agent(show_steps=False, guard_tools=True):
 
     def guarded(tool_name, arguments, items, empty_message):
         """Tool-result rail: drop any item NeMo flags before the LLM sees it."""
@@ -118,18 +151,20 @@ def make_agent(store, show_steps=False, guard_tools=True):
         return text + (WITHHELD_NOTE.format(n=len(blocked)) if blocked else "")
 
     @tool
-    def search_policy_documents(query: str, insurer: Literal[INSURER_NAMES]) -> str:
+    def search_policy_documents(query: str, insurer: Literal[INSURER_NAMES],
+                                plan: Literal[PLAN_NAMES + ("not_named", "not_in_list")]) -> str:
         """Search ONE insurer's health insurance policy documents.
-        Use a short, specific query. To compare insurers, call this once per insurer."""
+        Use a short, specific query. To compare insurers or plans, call this once for each."""
         if show_steps:
-            print(f"   🔎 search [{insurer}]: {query}")
-        if insurer not in POLICY_PRODUCTS:
-            # Accept every insurer so the model never substitutes a different one it has documents for
-            return (f"NO DOCUMENTS: this app has no policy documents for {insurer}. Tell the user that plainly. "
-                    f"Do NOT describe {insurer}'s policy from general knowledge or from another insurer's documents.")
-        docs = search_policy_chunks(store, query, insurer)
-        return guarded("search_policy_documents", {"query": query, "insurer": insurer},
-                       [format_docs([d]) for d in docs], "No matching text found.")
+            print(f"   🔎 search [{insurer} / {plan}]: {query}")
+        plans, message = choose_plans(insurer, plan)
+        if not plans:
+            return message
+        with ThreadPoolExecutor(len(plans)) as pool:
+            found = pool.map(lambda name: search_plan(query, insurer, name), plans)
+            passages = [p for group in found for p in group]
+        return guarded("search_policy_documents", {"query": query, "insurer": insurer, "plan": plan},
+                       passages, "No matching text found.")
 
     claims = Chroma(collection_name=CLAIMS_COLLECTION, embedding_function=embeddings(),
                     persist_directory=str(CHROMA_DIR))
@@ -167,7 +202,7 @@ def make_agent(store, show_steps=False, guard_tools=True):
                        cases, "No matching cases found.")
 
     agent = create_agent(
-        model=ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite"),
+        model=chat_model(),
         tools=[search_policy_documents, search_claim_cases],
         system_prompt=SYSTEM_PROMPT,
     )
@@ -190,7 +225,7 @@ def make_agent(store, show_steps=False, guard_tools=True):
 def get_agent(guarded=True, show_steps=False):
     if not CHROMA_DIR.exists():
         sys.exit("No vector database found. Run `python -m ai_security.ingest` first.")
-    agent = make_agent(open_store(), show_steps, guard_tools=guarded)
+    agent = make_agent(show_steps, guard_tools=guarded)
     if not guarded:
         return agent
     # Same as before: guardrails wrap the whole agent (input rail → agent → output rail)

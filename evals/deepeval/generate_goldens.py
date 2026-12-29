@@ -15,7 +15,7 @@ from ai_security.paths import PROJECT_ROOT
 SOURCE = "acko__acko-health-iii-platinum__wording.pdf"
 CLAUSES = [(1, "2.4"), (2, "2.7"), (3, "2.9"), (4, "2.14"), (5, "3.1.1"),
            (6, "3.1.10"), (8, "4.6"), (10, "4.16"), (10, "4.18"), (11, "6.1")]
-MODEL = "deepseek/deepseek-v4-flash"
+MODEL = "deepseek/deepseek-v4.1-flash"
 DATA = Path(__file__).parent / "datasets"
 
 

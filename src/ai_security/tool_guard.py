@@ -22,7 +22,7 @@ from nemoguardrails.rails.llm.options import RailStatus, RailType
 
 from .paths import PROJECT_ROOT
 
-load_dotenv(PROJECT_ROOT / ".env")  # the judge needs OPENAI_API_KEY
+load_dotenv(PROJECT_ROOT / ".env")  # the judge needs OPENROUTER_PILOT_KEY
 logging.getLogger("nemoguardrails").setLevel(logging.ERROR)  # IORails logs every check at INFO
 log = logging.getLogger("tool_guard")
 CONFIG = RailsConfig.from_path(str(PROJECT_ROOT / "tool_guardrails"))

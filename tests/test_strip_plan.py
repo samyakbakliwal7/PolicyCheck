@@ -1,4 +1,4 @@
-from evals.deepeval.strip_plan import strip_plan
+from ai_security.strip_plan import strip_plan
 
 
 def test_removes_the_plan_phrase_and_keeps_the_question():

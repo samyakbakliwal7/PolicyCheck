@@ -49,4 +49,3 @@ INSURERS = [
 
 INSURER_NAMES = tuple(i.name for i in INSURERS)
 BY_NAME = {i.name: i for i in INSURERS}
-BY_SLUG = {i.slug: i for i in INSURERS}

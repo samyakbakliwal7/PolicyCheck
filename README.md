@@ -28,7 +28,7 @@ These matter because mistakes are costly:
 | [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
 | [DeepEval](evals/deepeval/EXPERIMENTS.md) | Retrieval quality, product matching and latency experiments | In use |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
-| LangChain + ChromaDB + Gemini + OpenAI | Gemini answers questions using documents retrieved with OpenAI embeddings | ✅ In use |
+| LangChain + ChromaDB + DeepSeek | DeepSeek V4.1 Flash answers and guards, using documents retrieved with OpenAI embeddings. All through OpenRouter | ✅ In use |
 
 ## Project structure
 
@@ -59,7 +59,7 @@ question
 │                 requests for other people's data, fraud help             │
 │        │                                                                 │
 │        ▼                                                                 │
-│  agent  ⇄  tools   search_policy_documents(query, insurer)               │
+│  agent  ⇄  tools   search_policy_documents(query, insurer, plan)         │
 │        │            search_claim_cases(...)                               │
 │        │              │                                                  │
 │        │              ▼                                                  │
@@ -74,6 +74,8 @@ question
 answer (with insurer, file and page citations)
 ```
 
+Policy search covers one plan at a time: 20 chunks by meaning (embeddings) plus 20 by keywords (BM25), reranked by Cohere, and the best 4 are kept. If the user names no plan, every indexed plan of that insurer is searched. If the plan is not indexed, the agent says so.
+
 The agent is limited to a fixed number of steps per question, so a confused or manipulated agent cannot loop forever.
 
 ## Setup
@@ -85,10 +87,8 @@ uv pip install -e .
 
 Create a `.env` file in the project root:
 ```
-GOOGLE_API_KEY=...     # Gemini agent
-OPENAI_API_KEY=sk-...  # embeddings and guardrails
+OPENROUTER_PILOT_KEY=... # all models: agent, guardrails, embeddings and evaluations
 KANOON_API_KEY=...     # only needed to download claim cases (paid API)
-OPENROUTER_PILOT_KEY=... # only needed for the retrieval evaluations
 ```
 
 Put the insurers' policy PDFs in `insurance-docs/`. Each PDF needs an entry in `insurance-docs/_manifest/`, and `ingest.py` only reads PDFs that have one.
@@ -118,7 +118,7 @@ python -m pytest evals/deepeval   # DeepEval checks, explicitly selected
 
 The initial DeepEval check scores citation formatting on synthetic data without calling an LLM.
 
-The retrieval experiments are described in the [runbook](evals/deepeval/README.md) and [experiment log](evals/deepeval/EXPERIMENTS.md). They are offline tests with the plan name supplied, and the agent still uses its original search.
+The main results are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md). The retrieval experiments are described in the [runbook](evals/deepeval/README.md) and [experiment log](evals/deepeval/EXPERIMENTS.md). The agent uses the search setup and answer instruction they selected.
 
 ## Red teaming with promptfoo
 

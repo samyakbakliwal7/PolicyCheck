@@ -23,11 +23,11 @@ import json
 import re
 import sqlite3
 
-from langchain_openai import ChatOpenAI
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from .llm import chat_model
 from .paths import PROJECT_ROOT
 from .claim_models import SCHEMA_VERSION, ClaimCase, Insurer, Outcome, RejectionCategory
 from .fetch_cases import DOC_DIR
@@ -309,7 +309,7 @@ def main():
     done = {row[0] for row in db.execute("SELECT source_id FROM cases UNION SELECT source_id FROM skipped")}
     if args.retry_errors:
         done -= {row[0] for row in db.execute("SELECT source_id FROM skipped WHERE reason LIKE 'error:%'")}
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0).with_structured_output(Extraction)
+    llm = chat_model(temperature=0).with_structured_output(Extraction, method="function_calling")
 
     pending = []
     for path in sorted(DOC_DIR.glob("*.json")):

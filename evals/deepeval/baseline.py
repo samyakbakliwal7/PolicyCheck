@@ -19,7 +19,7 @@ from deepeval.test_case import LLMTestCase
 from ai_security.store import CHUNKS_PER_SEARCH, COLLECTION, embeddings, format_docs, open_store, search_policy_chunks
 
 DATA = Path(__file__).parent / "datasets"
-JUDGE = "deepseek/deepseek-v4-flash"
+JUDGE = "deepseek/deepseek-v4.1-flash"
 
 
 def rewrite_query(question):

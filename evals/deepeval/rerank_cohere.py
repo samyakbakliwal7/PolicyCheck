@@ -136,7 +136,7 @@ def main_hybrid():
 def main_stripped():
     """H1's pools, reranked without the plan name. Comparisons keep their H1 ranking. Not timed."""
     from baseline import reference_product
-    from strip_plan import strip_plan
+    from ai_security.strip_plan import strip_plan
 
     out = RUNS / "stripped_timings"
     out.mkdir(exist_ok=True)

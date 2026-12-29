@@ -1,13 +1,13 @@
 """
 Shared pieces for the vector database: where it lives, how to open it, and how to label chunks.
 
-Used by ingest.py (builds it), build_claim_index.py (adds the claim cases) and agent_app.py (searches it).
+Used by ingest.py (builds it), build_claim_index.py (adds the claim cases) and search.py (searches it).
 """
 
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
-from langchain_openai import OpenAIEmbeddings
 
+from .llm import embedding_model
 from .paths import PROJECT_ROOT
 
 load_dotenv(PROJECT_ROOT / ".env")
@@ -18,7 +18,7 @@ CHROMA_DIR = PROJECT_ROOT / "chroma_db"    # ChromaDB stores everything in this 
 
 
 def embeddings():
-    return OpenAIEmbeddings(model="text-embedding-3-small")
+    return embedding_model()
 
 
 def open_store():
@@ -28,7 +28,7 @@ def open_store():
 
 def search_policy_chunks(store, query: str, insurer: str, *, doc_type: str | None = None,
                          product: str | None = None):
-    """Return ranked policy chunks before tool-result guardrails."""
+    """The original search by meaning only. The agent now uses search.py; the evaluations compare against this."""
     conditions = [{"insurer": insurer}]
     if product:
         conditions.append({"product": product})

@@ -16,7 +16,7 @@ from time import perf_counter
 
 from baseline import (ContextualPrecisionMetric, ContextualRecallMetric, JUDGE, LLMTestCase,
                       OpenRouterModel, reference_product, save)
-from bm25 import BM25
+from ai_security.bm25 import BM25
 from depth import ROOT, load
 from rank_labels import apply_order
 from report_development import product_matches
