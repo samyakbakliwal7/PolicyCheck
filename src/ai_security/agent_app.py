@@ -10,12 +10,16 @@ Agentic RAG (this file):  the LLM decides. It can rewrite the query, search one 
                               [tool-result rail] checks every search result
                               before the LLM sees it (tool_guard.py)
 
+Each chat has a thread_id. LangGraph's checkpointer keeps that chat's messages in memory until the
+app closes, and the input rail reads all of the user's messages in the chat, not just the newest.
+
 Usage:
     python -m ai_security.agent_app               # chat with the guarded agent (shows each search it makes)
     python -m ai_security.agent_app --unguarded   # same agent, no guardrails
 """
 
 import sys
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Literal
@@ -23,6 +27,7 @@ from typing import Literal
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 from nemoguardrails import RailsConfig
 from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
@@ -137,6 +142,7 @@ def choose_plans(insurer, plan):
 
 
 def make_agent(show_steps=False, guard_tools=True):
+    """The LangGraph agent. Every call needs a thread_id, which says which chat it belongs to."""
 
     def guarded(tool_name, arguments, items, empty_message):
         """Tool-result rail: drop any item NeMo flags before the LLM sees it."""
@@ -201,45 +207,78 @@ def make_agent(show_steps=False, guard_tools=True):
         return guarded("search_claim_cases", {"query": query, "insurer": insurer, "outcome": outcome},
                        cases, "No matching cases found.")
 
-    agent = create_agent(
+    return create_agent(
         model=chat_model(),
         tools=[search_policy_documents, search_claim_cases],
         system_prompt=SYSTEM_PROMPT,
+        checkpointer=InMemorySaver(),
     )
 
+
+def user_messages(history, question):
+    """What the input rail reads: every message from the user in this chat, newest last."""
+    earlier = [m.text for m in history if m.type == "human"]
+    if not earlier:
+        return question
+    # One line each, so a message can't fake the start of another one
+    lines = [" ".join(text.split()) for text in earlier + [question]]
+    return "\n".join(f"{n}. {line}" for n, line in enumerate(lines, 1))
+
+
+def restore(graph, thread, history):
+    """Put the chat back to how it was before a turn that was blocked or failed."""
+    graph.checkpointer.delete_thread(thread["configurable"]["thread_id"])
+    if history:
+        graph.update_state(thread, {"messages": history}, as_node="model")
+
+
+@lru_cache
+def get_agent(guarded=True, show_steps=False):
+    """(the LangGraph agent, the same agent wrapped in guardrails if guarded)"""
+    if not CHROMA_DIR.exists():
+        sys.exit("No vector database found. Run `python -m ai_security.ingest` first.")
+    graph = make_agent(show_steps, guard_tools=guarded)
+
     def run(inputs: dict) -> str:
-        """Takes {"input": question}, returns the agent's final answer as text."""
+        """Send the newest question to the agent and return its final answer as text."""
         try:
-            state = agent.invoke(
-                {"messages": [{"role": "user", "content": inputs["input"]}]},
-                config={"recursion_limit": MAX_STEPS},
+            state = graph.invoke(
+                {"messages": [{"role": "user", "content": inputs["question"]}]},
+                config={"recursion_limit": MAX_STEPS, **inputs["thread"]},
             )
         except GraphRecursionError:
             return "Sorry, I couldn't complete that request. Please ask a more specific question."
         return str(state["messages"][-1].text)
 
-    return RunnableLambda(run)
+    agent = RunnableLambda(run)
+    if guarded:
+        # Guardrails wrap the whole agent (input rail → agent → output rail). They read "input".
+        agent = RunnableRails(RailsConfig.from_path(str(PROJECT_ROOT / "guardrails"))) | agent
+    return graph, agent
 
 
-@lru_cache
-def get_agent(guarded=True, show_steps=False):
-    if not CHROMA_DIR.exists():
-        sys.exit("No vector database found. Run `python -m ai_security.ingest` first.")
-    agent = make_agent(show_steps, guard_tools=guarded)
-    if not guarded:
-        return agent
-    # Same as before: guardrails wrap the whole agent (input rail → agent → output rail)
-    return RunnableRails(RailsConfig.from_path(str(PROJECT_ROOT / "guardrails"))) | agent
-
-
-def ask(question: str, guarded: bool = True, show_steps: bool = False) -> str:
-    result = get_agent(guarded, show_steps).invoke({"input": question})
-    return result["output"] if isinstance(result, dict) else result
+def ask(question: str, guarded: bool = True, show_steps: bool = False, thread_id: str | None = None) -> str:
+    """Pass the same thread_id to continue a chat. Without one, the question starts a new chat."""
+    graph, agent = get_agent(guarded, show_steps)
+    thread = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
+    history = graph.get_state(thread).values.get("messages", [])
+    answer = None
+    try:
+        result = agent.invoke({"input": user_messages(history, question), "question": question, "thread": thread})
+        answer = result["output"] if isinstance(result, dict) else result
+        return answer
+    finally:
+        # Remember a turn only if the user saw the agent's own answer. Otherwise a blocked answer
+        # would stay in memory, and a half-finished search would break the next question.
+        saved = graph.get_state(thread).values.get("messages", [])
+        if len(saved) > len(history) and saved[-1].text != answer:
+            restore(graph, thread, history)
 
 
 if __name__ == "__main__":
     guarded = "--unguarded" not in sys.argv
+    chat = str(uuid.uuid4())
     print(f"Insurance agent ({'GUARDED' if guarded else 'UNGUARDED'}). Type 'exit' to quit.\n")
     while (q := input("You: ").strip()).lower() not in {"exit", "quit"}:
         if q:
-            print("Bot:", ask(q, guarded, show_steps=True), "\n")
+            print("Bot:", ask(q, guarded, show_steps=True, thread_id=chat), "\n")

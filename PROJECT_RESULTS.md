@@ -45,6 +45,8 @@ Retrieval time went from about 0.3 to about 1 second.
 Tried and not adopted:
 - **Five passages instead of four:** tied, and costs more.
 - **Parent-child chunks:** precision 95.4% on 200, recall 96.6%, but less of the expected text. Not adopted.
+- **Qdrant instead of Chroma:** 199 of 200 questions got identical final passages. Qdrant Cloud took about 325 ms per search, local Chroma 16 ms.
+- **text-embedding-3-large instead of small** (all 200): recall 96.0% → 96.5%, precision 94.4% → 95.1%, both within noise. It is better on its own, but keyword search and the reranker already close the gap. (Judged by DeepSeek V4.1 Flash, so not comparable with the table above.)
 
 ## 4. Generator journey (correct passage given, no retriever)
 

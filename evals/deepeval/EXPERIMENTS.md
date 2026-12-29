@@ -241,3 +241,23 @@ The contextual relevancy gain is larger than chance. Faithfulness and answer rel
 The agent now uses H2 (`src/ai_security/search.py`) and the G4 instruction. Given the same question and plan, it returned the same four passages as H2 on all 190 single-insurer questions. `app_check.py` then ran the real agent on all 200 questions without supplying the plan, guardrails off. It searched the right plan on 200, hit every reference on 181 (H2 172, original search 92, though the app can search more than once), and had all expected numbers on 115 of 122 (113 and 88). Every question names its plan clearly.
 
 Sections above that say the agent is unchanged describe the time of that experiment. Reruns of the generator and triad scripts use the agent's current instructions.
+
+## V1. Qdrant and text-embedding-3-large (all 200 questions)
+
+Search setup H2 with the plan supplied. Only the database, then only the embedding model, changes. Judge: DeepSeek V4.1 Flash.
+
+| | Chroma, small (app) | Qdrant, small | Qdrant, large |
+|---|---:|---:|---:|
+| Contextual recall | 96.0% | 96.0% | 96.5% |
+| Contextual precision | 94.4% | 94.4% | 95.1% |
+| Reference text in the final 4 | 172 | 172 | 173 |
+| Reference text in the top 4 by meaning alone | 105 | 104 | 126 |
+| Reference text in the top 20 by meaning alone | 172 | 172 | 178 |
+| Same, after adding keyword search | 191 | 191 | 191 |
+| Median vector search time | 16 ms | 325 ms | 326 ms |
+
+Small to large, 95% range: recall +0.5 points (-0.5 to +1.8), precision +0.7 (-0.1 to +1.8).
+
+Decision: keep Chroma and small. Large is clearly better alone, but keyword search and the reranker make up the
+difference. Reconsider Qdrant if the app is hosted. Run with `qdrant_compare.py` (needs `qdrant-client`,
+`QDRANT_URL` and `QDRANT_API_KEY`).

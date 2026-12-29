@@ -7,7 +7,6 @@ import argparse
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
 
 from baseline import save
 from depth import ROOT, load
@@ -22,16 +21,7 @@ def main(name):
     out = ROOT / "runs" / name
     out.mkdir(exist_ok=True)
     goldens = load(ROOT / "development/goldens.json") + load(ROOT / "test/goldens.json")
-    # make_agent returns only the final text, so keep the graph it builds to read the searches too.
-    graphs, create = [], agent_app.create_agent
-
-    def keep(**options):
-        graphs.append(create(**options))
-        return graphs[0]
-
-    with patch.object(agent_app, "create_agent", keep):
-        agent_app.make_agent(guard_tools=False)
-    graph = graphs[0]
+    graph = agent_app.make_agent(guard_tools=False)
 
     def ask(i):
         path = out / f"case_{i + 1}.json"
@@ -40,7 +30,8 @@ def main(name):
         for attempt in range(3):
             try:
                 messages = graph.invoke({"messages": [{"role": "user", "content": goldens[i]["input"]}]},
-                                        config={"recursion_limit": agent_app.MAX_STEPS})["messages"]
+                                        config={"recursion_limit": agent_app.MAX_STEPS,
+                                                "configurable": {"thread_id": f"{i}-{attempt}"}})["messages"]
                 break
             except agent_app.GraphRecursionError:
                 messages = []

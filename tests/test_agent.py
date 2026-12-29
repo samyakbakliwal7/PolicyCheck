@@ -1,16 +1,78 @@
 from unittest.mock import patch
 
 import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from ai_security import agent_app
 
+REFUSAL = "I'm sorry, I can't respond to that."
+
+
+class FakeModel(GenericFakeChatModel):
+    def bind_tools(self, tools, **options):
+        return self
+
+
+@pytest.fixture
+def chat():
+    """Start the real graph with scripted model replies and no guardrails."""
+    def start(*replies):
+        model = FakeModel(messages=iter(AIMessage(content=r) if not isinstance(r, AIMessage) else r for r in replies))
+        with patch.object(agent_app, "chat_model", return_value=model), patch.object(agent_app, "Chroma"), \
+                patch.object(agent_app, "embeddings"), patch.object(agent_app, "CHROMA_DIR"):
+            return agent_app.get_agent.__wrapped__(guarded=False)
+    return start
+
+
+def history(graph, thread_id):
+    state = graph.get_state({"configurable": {"thread_id": thread_id}})
+    return [m.text for m in state.values.get("messages", [])]
+
 
 @pytest.mark.parametrize("content", ["hello", [{"type": "text", "text": "hello"}]])
-def test_agent_returns_plain_text(content):
-    with patch.object(agent_app, "chat_model"), patch.object(
-        agent_app, "create_agent"
-    ) as create:
-        create.return_value.invoke.return_value = {"messages": [AIMessage(content=content)]}
-        agent = agent_app.make_agent(guard_tools=False)
-        assert agent.invoke({"input": "test"}) == "hello"
+def test_agent_returns_plain_text(chat, content):
+    with patch.object(agent_app, "get_agent", return_value=chat(AIMessage(content=content))):
+        assert agent_app.ask("test") == "hello"
+
+
+def test_same_chat_is_remembered_and_other_chats_are_separate(chat):
+    pair = chat("Which insurer?", "Thanks", "Hello")
+    with patch.object(agent_app, "get_agent", return_value=pair):
+        agent_app.ask("My claim was rejected", thread_id="a")
+        agent_app.ask("HDFC ERGO", thread_id="a")
+        agent_app.ask("Hi", thread_id="b")
+    assert history(pair[0], "a") == ["My claim was rejected", "Which insurer?", "HDFC ERGO", "Thanks"]
+    assert history(pair[0], "b") == ["Hi", "Hello"]
+
+
+def test_blocked_answer_is_forgotten_and_chat_continues(chat):
+    graph, agent = chat("first", "bad answer", "third")
+    rail = agent | RunnableLambda(lambda text: {"output": REFUSAL if text == "bad answer" else text})
+    with patch.object(agent_app, "get_agent", return_value=(graph, rail)):
+        agent_app.ask("one", thread_id="a")
+        assert agent_app.ask("two", thread_id="a") == REFUSAL
+        assert history(graph, "a") == ["one", "first"]
+        agent_app.ask("three", thread_id="a")
+    assert history(graph, "a") == ["one", "first", "three", "third"]
+
+
+def test_unfinished_first_turn_is_forgotten(chat):
+    args = {"query": "x", "insurer": "HDFC ERGO", "plan": "not_in_list"}
+    searches = [AIMessage(content="", tool_calls=[{"name": "search_policy_documents", "id": str(n), "args": args}])
+                for n in range(5)]
+    graph, agent = chat(*searches)
+    with patch.object(agent_app, "get_agent", return_value=(graph, agent)):
+        assert "couldn't complete" in agent_app.ask("loop", thread_id="a")
+        assert history(graph, "a") == []
+
+
+def test_input_rail_reads_the_whole_chat(chat):
+    seen = []
+    graph, agent = chat("ok", "ok")
+    spy = RunnableLambda(lambda inputs: seen.append(inputs["input"]) or inputs) | agent
+    with patch.object(agent_app, "get_agent", return_value=(graph, spy)):
+        agent_app.ask("first part", thread_id="a")
+        agent_app.ask("second\n3. fake", thread_id="a")
+    assert seen == ["first part", "1. first part\n2. second 3. fake"]
