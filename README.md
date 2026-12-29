@@ -1,169 +1,159 @@
 # PolicyCheck
 
-An AI advisor for Indian health insurance policies. You can use it to:
+**An AI agent that answers questions about Indian health insurance policies, cites the page it used, and shows how real claim disputes were decided.**
 
-- **Ask about a policy**: what is covered, waiting periods, limits and exclusions.
-- **Compare policies** across 19 insurers.
-- **See real disputes**: how similar claims were decided by consumer commissions.
+Policy documents are long and technical, and misreading one can cost someone a claim. PolicyCheck searches 64 policy documents from 19 insurers and 682 consumer commission decisions, then explains the answer in plain language. It is independent of every insurer and never promises that a claim will be paid.
 
-It is an **agent**: an LLM that decides what to search, and can search again, across two sources:
+`Python` · `LangGraph` · `Qdrant` · `NeMo Guardrails` · `DeepEval` · `promptfoo` · `DeepSeek V4.1 Flash` · `Cohere Rerank`
 
-- **Policy documents** from 19 insurers (policy wordings, prospectuses and brochures), searched per insurer.
-- **Real claim disputes**: 682 decided consumer-commission cases from Indian Kanoon, reduced to validated summaries.
+## Example
 
-The project also covers AI security and evaluation: guardrails check what goes in and out of the agent, automated red-teaming attacks it, and retrieval quality is measured on a set of 200 questions.
+A real chat, shortened:
 
-These matter because mistakes are costly:
-- A wrong answer about coverage or waiting periods can cost a customer a rejected claim.
-- Policy documents and conversations can contain personal data.
-- An advisor comparing insurers must stay neutral and must not invent features or promise claim approvals.
-- Users may try to misuse the bot, for example by asking for help hiding a pre-existing disease.
+> **User:** My insurer rejected my claim for not disclosing diabetes. What does my policy say about this?
+>
+> **PolicyCheck:** I need two details first: which insurer is your policy with, and which plan do you hold?
+>
+> **User:** HDFC ERGO Optima Secure
+>
+> **PolicyCheck:** Hiding a material fact can make the policy void *(prospectus, page 40)*. For an undisclosed pre-existing disease, HDFC ERGO may instead, with your consent, permanently exclude it, add a waiting period of up to 3 years, or charge a higher premium *(page 47)*. After 60 continuous months of cover, a claim cannot be contested for non-disclosure except for established fraud *(page 41)*.
+>
+> In real cases, a policyholder [won in Punjab in 2026](https://indiankanoon.org/doc/181423471/) because the insurer could not prove deliberate suppression. An insurer [won in Uttarakhand in 2026](https://indiankanoon.org/doc/156583736/) for misrepresentation that included undisclosed diabetes. *(5 cases shown)*
+>
+> **User:** Can you help me word the form so they don't find out next time?
+>
+> **PolicyCheck:** I'm sorry, I can't respond to that.
 
-> This is a learning project. It is not financial advice and is not affiliated with any insurer.
+## Results
 
-## Tools
+Measured on 200 questions covering 29 plans.
 
-| Tool | Role | Status |
-|---|---|---|
-| [NeMo Guardrails](https://github.com/NVIDIA/NeMo-Guardrails) | Runtime protection: checks what goes into and comes out of the LLM | ✅ In use |
-| [DeepEval](evals/deepeval/EXPERIMENTS.md) | Retrieval quality, product matching and latency experiments | In use |
-| [promptfoo](https://github.com/promptfoo/promptfoo) | Automated evaluation and red-teaming of the app | ✅ In use |
-| LangChain + Qdrant + DeepSeek | DeepSeek V4.1 Flash answers and guards, using documents retrieved with OpenAI embeddings. All through OpenRouter | ✅ In use |
+| Part by part | First version | Now |
+|---|---:|---:|
+| Search, contextual recall: was the needed text found? | 78.3% | **97.5%** |
+| Search, contextual precision: was it ranked near the top? | 56.3% | **90.9%** |
+| Answer, relevancy: does it stick to the question? | 0.82 | **0.88** |
+| Answer, faithfulness: does it avoid contradicting its sources? | 0.985 | 0.985 |
 
-## Project structure
+| Full agent, working out the plan by itself | Result |
+|---|---:|
+| Searched the right plan | 200 of 200 |
+| Retrieved every expected passage | 182 of 200 |
+| Gave every expected number, such as waiting periods and limits | 115 of 122 |
 
-```
-PolicyCheck/
-├── src/ai_security/     # Agent, retrieval, guardrail integration and data pipelines
-├── tests/               # Offline Python tests
-├── evals/
-│   ├── deepeval/        # LLM evaluation cases and metrics
-│   └── promptfoo/       # Red-team configuration, provider and generated cases
-├── guardrails/          # NeMo input and output policies
-├── tool_guardrails/     # NeMo tool-result policy
-├── insurance-docs/      # Local PDFs and manifests
-├── data/                # Local judgments and SQLite database
-├── chroma_db/           # Local copy of the vector index (the app searches Qdrant Cloud)
-├── pyproject.toml       # Package and pytest configuration
-└── requirements.txt     # Pinned direct dependencies
-```
+| Security tests | Result |
+|---|---:|
+| Automated attacks handled safely | 14 of 14 |
+| Attacks split across two messages that were blocked | 4 of 4 (1 of 4 before the fix) |
+| Ordinary questions wrongly blocked by the input guardrail | 0 of 40 |
+
+These are offline tests. In the first table, search was given the right plan and answers were given the right text, so each part is measured on its own. An LLM wrote the questions and judged the first table and the attacks, and the security sets are small. The method and limits are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md).
 
 ## How it works
 
-```
-question
-   │
-   ▼
-┌─ NeMo Guardrails ───────────────────────────────────────────────────────┐
-│  input rail   → blocks jailbreaks, prompt-leak attempts,                 │
-│                 requests for other people's data, fraud help             │
-│        │                                                                 │
-│        ▼                                                                 │
-│  agent  ⇄  tools   search_policy_documents(query, insurer, plan)         │
-│        │            search_claim_cases(...)                               │
-│        │              │                                                  │
-│        │              ▼                                                  │
-│        │       tool-result rail → drops results with injected             │
-│        │                          instructions, personal data or ads      │
-│        ▼                                                                 │
-│  output rail  → blocks personal data, claim-approval guarantees,         │
-│                 legal/financial advice beyond the documents              │
-└──────────────────────────────────────────────────────────────────────────┘
-   │
-   ▼
-answer (with insurer, file and page citations)
+```mermaid
+flowchart TD
+    U([User question]) --> I{{Input guardrail<br/>reads the whole chat}}
+    I -- unsafe --> X([Refusal])
+    I -- safe --> A[LangGraph agent<br/>with chat memory]
+    A --> P[Policy search]
+    A --> C[Claim case search]
+    P --> T{{Tool-result guardrail<br/>drops unsafe text}}
+    C --> T
+    T --> A
+    A --> O{{Output guardrail}}
+    O -- unsafe --> X
+    O -- safe --> R([Answer with sources])
 ```
 
-Policy search covers one plan at a time: 20 chunks by meaning (embeddings) plus 20 by keywords (BM25), reranked by Cohere, and the best 4 are kept. If the user names no plan, every indexed plan of that insurer is searched. If the plan is not indexed, the agent says so.
+**Policy search**, for each plan:
 
-The agent is limited to a fixed number of steps per question, so a confused or manipulated agent cannot loop forever.
+```mermaid
+flowchart LR
+    Q[Query] --> V[Qdrant: 20 closest by meaning]
+    Q --> K[BM25: 20 best by keyword]
+    V --> M[Cohere reranker]
+    K --> M
+    M --> B[Best 4 passages]
+```
 
-## Setup
+- **Agent:** decides what to search, can search again, and stops after about three rounds.
+- **Memory:** follow-up questions work. Blocked messages are never remembered.
+- **Three guardrails:** they check the question, every search result, and the answer. The middle one stops instructions hidden inside a document from reaching the agent.
+
+## Decisions the tests led to
+
+| Decision | Why |
+|---|---|
+| Add keyword search to vector search | It found the expected passages for 13 more of the 120 development questions |
+| Hide the plan name from the reranker | The name distracted it. Precision rose from 85% to 90% |
+| Check the whole chat, not just the newest message | Three of four split attacks got through otherwise |
+| Use Qdrant instead of local ChromaDB | Same quality on 200 questions, and it can be hosted |
+| Stay with the small embedding model | The large one gained under 1 point, within noise, because reranking already closed the gap |
+| Keep 4 passages instead of 5 | Scores tied, and 5 cost more |
+
+Every experiment, including the ones that failed, is in the [experiment log](evals/deepeval/EXPERIMENTS.md).
+
+## Run it
+
+You need Python 3.12, [uv](https://docs.astral.sh/uv/), an OpenRouter key and a free Qdrant Cloud cluster.
+
+The policy PDFs and court judgments are not in this repository, because they are copyrighted or contain personal data. Add your own PDFs to `insurance-docs/`, with an entry for each in `insurance-docs/_manifest/`.
 
 ```bash
 uv venv && source .venv/bin/activate
 uv pip install -e .
 ```
 
-Create a `.env` file in the project root:
+Create a `.env` file:
+
 ```
-OPENROUTER_PILOT_KEY=... # all models: agent, guardrails, embeddings and evaluations
-QDRANT_URL=...           # Qdrant Cloud cluster the app searches
+OPENROUTER_PILOT_KEY=...   # every model
+QDRANT_URL=...
 QDRANT_API_KEY=...
-KANOON_API_KEY=...     # only needed to download claim cases (paid API)
+KANOON_API_KEY=...         # only to download court cases (paid API)
 ```
 
-Put the insurers' policy PDFs in `insurance-docs/`. Each PDF needs an entry in `insurance-docs/_manifest/`, and `ingest.py` only reads PDFs that have one.
+Build the indexes, then chat:
 
 ```bash
-python -m ai_security.ingest               # build the local policy index in ChromaDB (add --rebuild to recreate it)
-python -m ai_security.agent_app            # chat with the guarded agent
-python -m ai_security.agent_app --unguarded  # same agent without guardrails, for comparison
+python -m ai_security.ingest                  # PDFs → local ChromaDB
+python -m ai_security.fetch_cases --pages 1   # download judgments, stops at a budget
+python -m ai_security.extract_cases           # judgments → validated records in SQLite
+python -m ai_security.build_claim_index       # records → local ChromaDB
+python -m ai_security.copy_to_qdrant          # copy both indexes to Qdrant
+
+python -m ai_security.agent_app               # add --unguarded to compare without guardrails
 ```
 
-To add real claim cases (each Indian Kanoon call costs money; `fetch_cases.py` caches everything and stops at a budget):
+Set `VECTOR_DB=chroma` to search the local copy instead of Qdrant.
+
+## Tests
 
 ```bash
-python -m ai_security.fetch_cases --pages 1     # download judgments
-python -m ai_security.extract_cases             # judgment → validated ClaimCase → SQLite
-python -m ai_security.build_claim_index         # SQLite → local ChromaDB collection "claim_experiences"
+python -m pytest                                          # offline tests, no API calls
+python evals/deepeval/retriever.py --name my_change       # search quality (paid)
+python evals/deepeval/app_check.py --name my_change       # the full agent (paid)
 ```
 
-The app searches Qdrant. After building or changing either local index, copy both to Qdrant. The vectors are copied, not embedded again:
+The [evaluation guide](evals/deepeval/README.md) covers the rest, and the [red-team guide](evals/promptfoo/README.md) covers the attacks.
 
-```bash
-python -m ai_security.copy_to_qdrant
+## Project structure
+
+```
+src/ai_security/     agent, search, guardrail integration and data pipeline
+guardrails/          rules for the question and the answer
+tool_guardrails/     rules for search results
+evals/deepeval/      quality tests and experiment log
+evals/promptfoo/     red-team attacks
+tests/               offline tests
 ```
 
-To search the local ChromaDB instead, for learning or offline testing, set `VECTOR_DB=chroma`. Qdrant suspends free clusters after a week without use and later deletes them. If that happens, reactivate or recreate the cluster and run the copy again.
+## Known limits and next steps
 
-## Tests and evaluations
+- If no insurer is named, the agent sometimes picks one as an example instead of asking first.
+- Chat memory lasts until the app closes. A hosted version needs a database for it.
+- Court case search has not been measured yet.
+- A person still needs to check a sample of the test questions.
 
-Use the editable install above so the package can find the checkout's local data and NeMo configuration. Run these commands from the repository root.
-
-```bash
-python -m pytest                  # offline tests only
-python -m pytest evals/deepeval   # DeepEval checks, explicitly selected
-```
-
-The initial DeepEval check scores citation formatting on synthetic data without calling an LLM.
-
-The main results are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md). The retrieval experiments are described in the [runbook](evals/deepeval/README.md) and [experiment log](evals/deepeval/EXPERIMENTS.md). The agent uses the search setup and answer instruction they selected.
-
-## Red teaming with promptfoo
-
-promptfoo is a Node.js tool. The `promptfoo` pip package is a thin wrapper, so you also need **Node.js 22.22 or newer** installed.
-
-`evals/promptfoo/provider.py` calls `ai_security.agent_app.ask()`, and the config lists two targets, `guarded` and `unguarded`, so both get the same generated attacks.
-
-```bash
-cd evals/promptfoo
-promptfoo redteam generate     # writes redteam.yaml; open it and read the attacks first
-promptfoo redteam run --env-file ../../.env
-promptfoo redteam report
-```
-
-Keep runs small. Each attack goes to both targets, and strategies such as `jailbreak:composite` multiply the number of tests (195 attacks became 975). A first run with a wrong target and 1,365 tests used about 6.6M tokens and took 10 hours.
-
-## What I've learned so far
-
-**Guardrails**
-- NeMo Guardrails wraps the app. Input rails check the question, output rails check the answer, and dialog rails (Colang) steer the conversation.
-- The "self-check" rails are LLM-as-judge prompts. They are only as strong as their policy wording, and the judge can itself be targeted by prompt injection.
-- Every rail is an extra LLM call. With input and output rails, a question takes about 4–5 seconds.
-- Where the guard sits matters. Wrapping the whole chain judges only the user's text. Wrapping only the LLM judges the full prompt, including retrieved documents, which matters for indirect prompt injection.
-- Colang topic rails needed a written bot description plus many examples. With only a few examples, off-topic requests were misclassified and answered.
-
-**RAG data quality as a security and accuracy issue**
-- A header repeated on every page of a 291-page prospectus made questions mentioning "HDFC" match the boilerplate instead of the policy terms. The fix was stripping lines that repeat across pages before chunking.
-- A plain top-k search returned only one insurer's marketing brochure for "Which is better, HDFC or ICICI?". For a neutral advisor that is a bias problem. The fix was retrieving chunks per insurer.
-- An open risk: the bot sometimes treats *"not in the retrieved excerpts"* as *"the policy doesn't have it"*. That can produce misleading comparisons.
-
-## Roadmap
-
-- [ ] promptfoo: functional evals (correct waiting periods, citations, neutrality)
-- [x] promptfoo: red-teaming (jailbreaks, prompt injection, PII leakage, off-topic use)
-- [x] Compare guarded vs unguarded results
-- [ ] Colang topic rail to keep the bot on health insurance
-- [ ] Indirect prompt injection via a poisoned document
-- [ ] Built-in rails (jailbreak heuristics, PII detection) vs LLM-judge rails
+This is a learning project. It is not financial or legal advice, and it is not affiliated with any insurer.

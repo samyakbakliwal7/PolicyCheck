@@ -1,4 +1,8 @@
-# Insurance policy retrieval experiments
+# Experiment log
+
+What was tried, in order, and what each test showed. The [summary](../../PROJECT_RESULTS.md) is shorter.
+
+Scripts used only for finished experiments have been removed. They are in the git history up to commit `d86e1f5`, along with the commands to run them.
 
 ## Benchmark
 
@@ -66,15 +70,6 @@ Changes are percentage points calculated before rounding. Preserve the original 
 
 **Decision.** Keep Q1 as the leading pilot configuration. The rule was developed on this dataset. For insurers with several products, retain the product constraint to avoid mixing plans. Validate on unseen policies and questions before changing the agent. Compare M2 against both Q1 and baseline to isolate the extra effect of restricting document type.
 
-## Résumé evidence
-
-Built a DeepEval benchmark for insurance search and improved contextual recall from 65.0% to 97.5% and contextual precision from 43.3% to 91.4% on a 10-question, single-policy pilot by rewriting queries without re-indexing.
-
-
-Built a DeepEval evaluation pipeline for a Chroma insurance search index spanning 10,345 chunks across 19 insurers. Benchmarked metadata filtering on 10 single-policy questions and identified a 7.5 percentage-point drop in contextual precision, informing the decision to retain broader retrieval.
-
-For subsequent experiments, record the one change, the baseline and candidate scores, case-level regressions, judge errors, and rollout decision. Report final gains against the original baseline on the same held-out questions for both systems.
-
 ## Dataset expansion — before multi-insurer evaluation
 
 Audited 64 PDFs (28 wordings, 27 prospectuses, 9 brochures) across 19 insurers and 29 products. All 2,893 page counts matched the manifest totals. Seven pages had no extractable text. Selected one version per product from 28 policy wordings and the HDFC ERGO prospectus. Care Supreme has different UINs for the wording and prospectus. HDFC ERGO and ICICI Lombard reference files have no manifest UIN, so keep source and digest for version identity.
@@ -124,8 +119,6 @@ Raw scores include 18 zero-recall and 21 zero-precision cases. Cases 017, 042, 0
 **Evidence audit.** In 008 the original judge credited National Mediclaim for a New National Parivar Mediclaim question. In 060 it credited Digit Health Insurance for a Digit Health Care Plus question. Both lost full recall after filtering. These two cases reveal missing evidence for the intended product and misleading credit in B1. In 015 three off-product passages were displaced and the intended waiting-period exceptions appeared at rank two. Its recall rose from zero to full credit.
 
 **Decision.** Keep filtering available for confirmed products. Evaluate product recognition separately before changing the live agent. Check product identity in relevance judgments and compare both runs using the same revised rubric. Leave the 80 test questions untouched.
-
-**Résumé evidence.** Evaluated product-aware retrieval on 120 development questions with known product labels, eliminating 80 off-product results across 504 retrieved passages and uncovering cross-plan false positives in LLM judging.
 
 ## Product Match Rate audit — B1 vs M1
 

@@ -13,7 +13,8 @@ def validate():
     assert all(row['actual_pages'] == row['pages'] for row in audit)
     assert all(sha256((DOCS / name).read_bytes()).hexdigest() == row['sha256']
                for name, row in index.items())
-    pilot = json.loads((OUT.parent / 'acko_goldens.json').read_text())
+    pilot_file = OUT.parent / 'acko_goldens.json'  # an earlier 10-question pilot, if present
+    pilot = json.loads(pilot_file.read_text()) if pilot_file.exists() else []
     excluded = {(r['additional_metadata']['source'],r['additional_metadata']['page']) for r in pilot}
     insurers, products, passages, questions = set(), set(), set(), set()
     for split, size, count in [('development',120,11), ('test',80,8)]:

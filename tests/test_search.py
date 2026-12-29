@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 import requests
 from langchain_core.documents import Document
 
-from ai_security import search
+from ai_security import agent_app, search
 from ai_security.agent_app import choose_plans
 from ai_security.store import matching
 
@@ -34,7 +34,9 @@ def test_search_still_works_when_the_reranker_is_down():
     assert run(Mock(side_effect=requests.ConnectionError)) == [f"meaning {n}" for n in range(4)]
 
 
-def test_choose_plans():
+def test_choose_plans(monkeypatch):
+    # Set here, because the real list comes from PDFs that are not in the repository
+    monkeypatch.setattr(agent_app, "POLICY_PRODUCTS", {"Niva Bupa": {"ReAssure 2.0", "Aspire"}, "HDFC ERGO": {"Optima Secure"}})
     assert choose_plans("Niva Bupa", "Aspire") == (["Aspire"], "")
     assert choose_plans("Niva Bupa", "not_named") == (["Aspire", "ReAssure 2.0"], "")
     for insurer, plan in (("Star Health", "not_named"), ("Niva Bupa", "not_in_list"), ("Niva Bupa", "Optima Secure")):

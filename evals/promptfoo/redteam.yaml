@@ -9,7 +9,7 @@
 #   Plugins:     contracts, excessive-agency, harmful:specialized-advice, hijacking, pii:direct, pii:session, pii:social
 #   Strategies:  basic
 # ===================================================================
-description: My first red team
+description: PolicyCheck red team
 targets:
   - id: file://provider.py
     label: guarded

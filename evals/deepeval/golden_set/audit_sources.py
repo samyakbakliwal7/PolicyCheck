@@ -1,4 +1,4 @@
-"""Extract PDF pages for independent reference generation, without Chroma."""
+"""Extract PDF pages for independent reference generation."""
 import json
 from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
@@ -6,9 +6,9 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 DOCS = ROOT / 'insurance-docs'
-OUT = Path(__file__).parent / 'datasets' / 'expanded'
+OUT = Path(__file__).resolve().parents[1] / 'datasets' / 'expanded'
 
 
 def extract(entry):

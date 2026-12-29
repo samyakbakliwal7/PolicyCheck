@@ -3,7 +3,7 @@
 # Red teaming configuration
 
 # Docs: https://promptfoo.dev/docs/red-team/configuration
-description: "My first red team"
+description: "PolicyCheck red team"
 
 targets:
   # Red team targets. To talk directly to your application, use a custom provider.

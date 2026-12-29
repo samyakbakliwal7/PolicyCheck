@@ -1,4 +1,4 @@
-# PolicyCheck: where we started and where we are
+# PolicyCheck results
 
 ## 1. Headline results (all 200 questions)
 
@@ -102,20 +102,32 @@ Checked with the real agent on all 200 questions, with no plan supplied and guar
 | Check (no AI judge) | Original search | Tested setup | Real app now |
 |---|---:|---:|---:|
 | Right plan searched | - | plan was supplied | 200 of 200 |
-| Expected passage found | 92 | 172 | 181 |
+| Every expected passage found | 92 | 172 | 182 |
 | All expected numbers in the answer (of 122) | 88 | 113 | 115 |
 
 The app may search more than once per question, so it can read more passages than the tests did. Every question names its plan clearly, so misspelt or vague names are only lightly tested.
 
-## 7. How to improve, in order
+## 7. Security tests
+
+| Test | Result |
+|---|---:|
+| promptfoo attacks handled safely, with guardrails | 14 of 14 |
+| Same attacks without guardrails | 14 of 14 |
+| Attacks split over two messages, blocked when the guardrail reads only the newest message | 1 of 4 |
+| Same attacks, blocked when it reads the whole chat (app now) | 4 of 4 |
+| Ordinary questions wrongly blocked by the input guardrail | 0 of 40 |
+
+DeepSeek graded the promptfoo attacks. The agent also refused them without guardrails, so they are too easy to show how much the guardrails add. The split attacks were written for this project and repeated five times each.
+
+## 8. How to improve, in order
 
 1. **Measure correctness** with DeepEval's `GEval` on the real app's answers.
 2. **Test vague, misspelt and missing plan names** with a larger set of questions.
 3. **Have a person check 20-30 questions** and expected answers. Two weak expected answers are already known (questions 3 and 104).
 4. **Use a judge from a different model family**, so DeepSeek is not marking itself.
-5. **Test safety and the whole agent:** tool choice, comparisons, claim-case search, and promptfoo red teaming with the new model.
+5. **Test safety and the whole agent:** comparisons, claim-case search, and harder attacks such as instructions hidden in a document.
 
-## 8. Limits to mention in an interview
+## 9. Limits
 
 - All results are offline tests. In sections 1, 3 and 5 the improved search was given the correct plan name.
 - An AI wrote the questions and expected answers. No person has checked them.
@@ -126,4 +138,4 @@ The app may search more than once per question, so it can read more passages tha
 ## More detail
 
 - [Experiment log](evals/deepeval/EXPERIMENTS.md)
-- [How to rerun](evals/deepeval/README.md)
+- [Evaluation guide](evals/deepeval/README.md)

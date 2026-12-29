@@ -18,7 +18,6 @@ from .paths import PROJECT_ROOT
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-CHUNKS_PER_SEARCH = 4
 COLLECTION = "insurance_policies"  # same name in ChromaDB and Qdrant
 CHROMA_DIR = PROJECT_ROOT / "chroma_db"    # ChromaDB stores everything in this local folder
 
@@ -47,11 +46,6 @@ def open_chroma(collection):
     if not CHROMA_DIR.exists():
         sys.exit("No local vector database found. Run `python -m ai_security.ingest` first.")
     return Chroma(collection_name=collection, embedding_function=embeddings(), persist_directory=str(CHROMA_DIR))
-
-
-def open_store():
-    """The local ChromaDB policies. The evaluations use this."""
-    return open_chroma(COLLECTION)
 
 
 def open_collection(collection):
@@ -83,18 +77,6 @@ def read_all(store, where):
         rows += [(p.payload["page_content"], p.payload["metadata"]) for p in points]
         if offset is None:
             return rows
-
-
-def search_policy_chunks(store, query: str, insurer: str, *, doc_type: str | None = None,
-                         product: str | None = None):
-    """The original search by meaning only. The agent now uses search.py; the evaluations compare against this."""
-    conditions = [{"insurer": insurer}]
-    if product:
-        conditions.append({"product": product})
-    if doc_type:
-        conditions.append({"doc_type": doc_type})
-    where = conditions[0] if len(conditions) == 1 else {"$and": conditions}
-    return store.similarity_search(query, k=CHUNKS_PER_SEARCH, filter=where)
 
 
 def format_docs(docs):

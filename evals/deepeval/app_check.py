@@ -8,19 +8,17 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from baseline import save
-from depth import ROOT, load
+from common import RUNS, load, load_goldens, reference_hit, save
 from generator import durations
-from report_rerank import reference_hit
 
 NOT_FOUND = r"could ?n[o'’]?t find|(?:not|n't|n’t) (?:find|found)|do(?:es)? not (?:state|specify|mention|contain|include)|don[’']t have|nahi mil"
 
 
 def main(name):
     from ai_security import agent_app
-    out = ROOT / "runs" / name
+    out = RUNS / name
     out.mkdir(exist_ok=True)
-    goldens = load(ROOT / "development/goldens.json") + load(ROOT / "test/goldens.json")
+    goldens = load_goldens()
     graph = agent_app.make_agent(guard_tools=False)
 
     def ask(i):

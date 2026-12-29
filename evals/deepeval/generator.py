@@ -4,40 +4,26 @@ The agent's own instructions and model see a finished search whose result we cho
 right: the reference passages the question was written from
 wrong: passages of the same plan about another topic, where the honest reply is "I couldn't find this"
 The model may search again, as in the app, but every search returns the same chosen passages.
+Saved answers are reused, so use a new --name after changing the agent's instructions.
 
 Questions, policy excerpts and answers go to DeepSeek through OpenRouter. The same model writes and judges.
 """
 import argparse
 import asyncio
-import os
 import re
 from collections import Counter
 from statistics import mean
 from typing import Literal
 
+from common import JUDGE, RUNS, load, load_goldens, make_judge, retry, save, tokens
 from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric
+from deepeval.test_case import LLMTestCase
 from pydantic import BaseModel
 
-from baseline import JUDGE, LLMTestCase, OpenRouterModel, save
-from depth import ROOT, load, tokens
-from ai_security.agent_app import ANSWER_LENGTH
 from ai_security.llm import MODEL
 
-OUT = ROOT / "runs/generator_deepseek_v41"  # runs/generator holds the earlier Gemini answers
 ROUNDS = 3  # the app's step limit allows three search rounds, then the model must answer
 GAVE_UP = "Sorry, I couldn't complete that request. Please ask a more specific question."  # the app's reply after that
-
-# --concise adds this to the agent's instructions, in this test only
-CONCISE = """
-
-Answer length:
-- Answer the question first.
-- Then add only conditions or exceptions that change that answer. Leave out other related rules.
-- Do not offer further help or more searches.
-- Keep the citations."""
-# --only-asked: the second wording, without a slot for conditions
-ONLY_ASKED = ANSWER_LENGTH  # now part of the agent's own instructions
-EXTRA = ""
 
 FACTS = """Compare an insurance assistant's REPLY with the REFERENCE ANSWER to the same question.
 Split the REFERENCE ANSWER into its separate facts (each limit, period, condition or yes/no conclusion is one fact).
@@ -129,7 +115,7 @@ def messages(question, passages):
              for n, name in enumerate(groups)]
     results = [ToolMessage("\n\n".join(texts), tool_call_id=f"call_{n}", name="search_policy_documents")
                for n, texts in enumerate(groups.values())]
-    return [SystemMessage(SYSTEM_PROMPT.replace(ANSWER_LENGTH, "") + EXTRA), HumanMessage(question), AIMessage("", tool_calls=calls), *results]
+    return [SystemMessage(SYSTEM_PROMPT), HumanMessage(question), AIMessage("", tool_calls=calls), *results]
 
 
 async def write_answer(model, question, passages):
@@ -150,7 +136,8 @@ async def write_answer(model, question, passages):
     return dict(answer=GAVE_UP, rounds=ROUNDS + 1, usage=dict(usage))
 
 
-async def main(kind, limit):
+def answer_model():
+    """The app's model with a stand-in search tool. The caller supplies the passages it returns."""
     from langchain_core.tools import tool
     from ai_security.llm import chat_model
 
@@ -159,23 +146,21 @@ async def main(kind, limit):
         """Search ONE insurer's health insurance policy documents.
         Use a short, specific query. To compare insurers, call this once per insurer."""
 
-    goldens = load(ROOT / "development/goldens.json")
-    out = OUT / kind
+    return chat_model().bind_tools([search_policy_documents])
+
+
+async def main(name, kind, limit):
+    goldens = load_goldens()
+    out = RUNS / name / kind
     out.mkdir(parents=True, exist_ok=True)
-    model = chat_model().bind_tools([search_policy_documents])
-    judge = OpenRouterModel(model=JUDGE, api_key=os.environ["OPENROUTER_PILOT_KEY"], temperature=0,
-                            generation_kwargs={"extra_body": {"reasoning": {"enabled": False}}})
+    model, judge = answer_model(), make_judge()
     writing, judging = asyncio.Semaphore(8), asyncio.Semaphore(20)
 
     async def attempt(gate, action):
-        for n in range(4):
-            try:
-                async with gate:
-                    return await action()
-            except Exception:
-                if n == 3:
-                    raise
-                await asyncio.sleep(3 * 2 ** n)
+        async def once():
+            async with gate:
+                return await action()
+        return await retry(once)
 
     async def run(i):
         path = out / f"case_{i + 1}.json"
@@ -236,11 +221,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--evidence", choices=["right", "wrong"], required=True)
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--concise", action="store_true", help="try the shorter-answer instruction")
-    parser.add_argument("--only-asked", action="store_true", help="try the second wording")
+    parser.add_argument("--name", default="generator_app")
     args = parser.parse_args()
-    if args.only_asked:
-        EXTRA, OUT = ONLY_ASKED, ROOT / "runs/generator_deepseek_v41_only_asked"
-    if args.concise:
-        EXTRA, OUT = CONCISE, ROOT / "runs/generator_deepseek_v41_concise"
-    asyncio.run(main(args.evidence, args.limit))
+    asyncio.run(main(args.name, args.evidence, args.limit))
