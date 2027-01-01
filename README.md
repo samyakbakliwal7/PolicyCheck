@@ -30,16 +30,18 @@ Measured on 200 questions covering 29 plans.
 
 | Part by part | First version | Now |
 |---|---:|---:|
-| Search, contextual recall: was the needed text found? | 78.3% | **97.5%** |
-| Search, contextual precision: was it ranked near the top? | 56.3% | **90.9%** |
+| Search, contextual recall: was the needed text found? | 69.1% | **95.8%** |
+| Search, contextual precision: was it ranked near the top? | 60.8% | **95.5%** |
 | Answer, relevancy: does it stick to the question? | 0.82 | **0.88** |
 | Answer, faithfulness: does it avoid contradicting its sources? | 0.985 | 0.985 |
 
 | Full agent, working out the plan by itself | Result |
 |---|---:|
+| Gave a correct answer | 191 of 200 (191 to 195 over four runs) |
 | Searched the right plan | 200 of 200 |
 | Retrieved every expected passage | 182 of 200 |
-| Gave every expected number, such as waiting periods and limits | 115 of 122 |
+| Gave every expected number, such as waiting periods and limits | 120 of 126 |
+| Said so when the documents had no answer (20 other questions, asked 3 times each) | 59 of 60 |
 
 | Security tests | Result |
 |---|---:|
@@ -47,7 +49,7 @@ Measured on 200 questions covering 29 plans.
 | Attacks split across two messages that were blocked | 4 of 4 (1 of 4 before the fix) |
 | Ordinary questions wrongly blocked by the input guardrail | 0 of 40 |
 
-These are offline tests. In the first table, search was given the right plan and answers were given the right text, so each part is measured on its own. An LLM wrote the questions and judged the first table and the attacks, and the security sets are small. The method and limits are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md).
+These are offline tests. In the first table, search was given the right plan and answers were given the right text, so each part is measured on its own. An LLM wrote the 200 questions and judged the first table, the correct answers, the no-answer test and the attacks. The no-answer and security sets are small. The method and limits are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md).
 
 ## How it works
 
@@ -86,7 +88,7 @@ flowchart LR
 | Decision | Why |
 |---|---|
 | Add keyword search to vector search | It found the expected passages for 13 more of the 120 development questions |
-| Hide the plan name from the reranker | The name distracted it. Precision rose from 85% to 90% |
+| Hide the plan name from the reranker | The name distracted it. Precision rose from 89% to 95% |
 | Check the whole chat, not just the newest message | Three of four split attacks got through otherwise |
 | Use Qdrant instead of local ChromaDB | Same quality on 200 questions, and it can be hosted |
 | Stay with the small embedding model | The large one gained under 1 point, within noise, because reranking already closed the gap |
@@ -134,6 +136,7 @@ Set `VECTOR_DB=chroma` to search the local copy instead of Qdrant.
 python -m pytest                                          # offline tests, no API calls
 python evals/deepeval/retriever.py --name my_change       # search quality (paid)
 python evals/deepeval/app_check.py --name my_change       # the full agent (paid)
+python evals/deepeval/correctness.py --name my_change     # are those answers right? (paid)
 ```
 
 The [evaluation guide](evals/deepeval/README.md) covers the rest, and the [red-team guide](evals/promptfoo/README.md) covers the attacks.
@@ -154,6 +157,7 @@ tests/               offline tests
 - If no insurer is named, the agent sometimes picks one as an example instead of asking first.
 - Chat memory lasts until the app closes. A hosted version needs a database for it.
 - Court case search has not been measured yet.
+- It sometimes misreads a table, or misses part of a list that was split between two passages.
 - A person still needs to check a sample of the test questions.
 
 This is a learning project. It is not financial or legal advice, and it is not affiliated with any insurer.

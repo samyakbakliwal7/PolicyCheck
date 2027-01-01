@@ -1,6 +1,6 @@
 # Evaluation guide
 
-Each script answers one question, using the same 200 questions.
+Each script answers one question. Most use the same 200 questions.
 
 | Script | Question it answers |
 |---|---|
@@ -8,6 +8,8 @@ Each script answers one question, using the same 200 questions.
 | `generator.py` | Given the right text, is the answer good? Given the wrong text, does it admit that? |
 | `rag_triad.py` | How do search and answer work together? |
 | `app_check.py` | Does the full agent pick the right plan, text and numbers? No AI judge. |
+| `correctness.py` | Are the answers saved by `app_check.py` right? |
+| `not_found.py` | Does the full agent say so when the documents have no answer? Uses its own 30 questions. |
 | `test_citations.py` | Do passages keep their source and page? Offline. |
 
 Run them from the repository root. All except the last call paid models through OpenRouter.
@@ -17,6 +19,8 @@ python evals/deepeval/retriever.py --name my_change
 python evals/deepeval/rag_triad.py --name my_change      # uses the passages the line above saved
 python evals/deepeval/generator.py --name my_change --evidence right
 python evals/deepeval/app_check.py --name my_change
+python evals/deepeval/correctness.py --name my_change    # marks the answers the line above saved
+python evals/deepeval/not_found.py --name my_change
 python -m pytest evals/deepeval
 ```
 
@@ -36,6 +40,8 @@ The scripts in `golden_set/` built them, in this order:
 2. `expand.py --generate` picks passages and has an LLM write a question and answer for each.
 3. `review_expansion.py --review` has a second LLM pass check each one against its passage. `review_fixes.py` holds corrections.
 4. `check_expansion.py` verifies sources, duplicates and the split.
+
+Twelve expected answers were later corrected by hand against the policy pages.
 
 The question set is frozen, so don't rerun steps 2 and 3 unless you want a new one. The files contain policy text and are not in the repository.
 

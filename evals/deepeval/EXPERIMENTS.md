@@ -4,71 +4,11 @@ What was tried, in order, and what each test showed. The [summary](../../PROJECT
 
 Scripts used only for finished experiments have been removed. They are in the git history up to commit `d86e1f5`, along with the commands to run them.
 
-## Benchmark
+DeepSeek V4.1 Flash at temperature zero judged every score here, except G1, where Gemini did. Recall is DeepEval's contextual recall and precision is its contextual precision. Ranges in brackets are 95% paired intervals in percentage points.
 
-The goal is to retrieve all facts needed for an answer and put useful evidence first. The pilot covers 10 reviewed questions from one ACKO Health III Platinum policy. The full index contains 10,345 policy chunks across 19 insurers. Each search starts with the known insurer, so only 135 ACKO chunks are eligible at baseline. This is a development set for raw search. Agent routing, agent-generated queries, guardrails and answer generation are outside this benchmark.
+## Pilot
 
-The judge always sees the original questions. All runs use Chroma, OpenAI text-embedding-3-small (1,536 dimensions), 1,000-character chunks with 150-character overlap, and four results per question. DeepEval 4.3.7 uses DeepSeek V4 Flash at temperature zero to judge both metrics. The same model generated the draft goldens. Scores are unweighted means across cases from one run per configuration. Contextual recall measures reference answer support. Contextual precision rewards ranking relevant chunks early.
-
-## Results
-
-| Run | Eligible chunks | Contextual recall | Change vs baseline | Contextual precision | Change vs baseline |
-|---|---:|---:|---:|---:|---:|
-| Baseline, insurer only | 135 | 65.00% | — | 43.33% | — |
-| M1, insurer and policy wording | 60 | 69.00% | +4.00 pp | 35.83% | −7.50 pp |
-| Q1, product name removed from query | 135 | 97.50% | +32.50 pp | 91.39% | +48.06 pp |
-
-Changes are percentage points calculated before rounding. Preserve the original baseline for future runs.
-
-## M1 — Restrict retrieval to policy wording
-
-**Hypothesis.** Removing prospectuses might surface relevant policy clauses earlier. In the original domiciliary treatment search, the main clause ranked 15th. Removing prospectuses from that ranking moved it to fifth, still outside the first four.
-
-**Method.** Added a fixed doc_type=wording predicate to each insurer filter in Chroma. Verified that all 40 returned chunks came from policy wording. Both runs used identical questions and reference answers. The application default remains insurer-only.
-
-| Question | Recall, baseline → M1 | Precision, baseline → M1 |
-|---|---:|---:|
-| 1. Hospitalization expenses | 100% → 100% | 50% → 50% |
-| 2. Domiciliary treatment | 0% → 40% | 0% → 25% |
-| 3. Second opinion | 0% → 0% | 0% → 0% |
-| 4. Preventive check-up | 100% → 100% | 58.33% → 50% |
-| 5. Pre-existing diseases | 100% → 100% | 100% → 33.33% |
-| 6. Excluded providers | 0% → 0% | 0% → 0% |
-| 7. Premium grace period | 100% → 100% | 33.33% → 100% |
-| 8. Portability | 100% → 100% | 91.67% → 100% |
-| 9. Moratorium | 100% → 100% | 100% → 0% |
-| 10. Claim registration | 50% → 50% | 0% → 0% |
-
-**Findings.** Only question 2 gained recall. A definition ranked fourth, while the duration, written confirmation and reimbursement requirements were absent. The judge counted overlapping evidence twice in five verdicts, whereas the baseline judge assessed one sentence. Precision improved on three cases, declined on three and stayed flat on four. Question 7 moved the useful chunk from third to first. Question 9 lost a useful prospectus passage.
-
-**Judge audit.** For question 9, the filtered results mention the moratorium heading but omit the 60-month rule. The recall judge awarded full credit while the precision judge rejected every chunk. Question 10 also received partial credit for grievance contacts. These are raw scores. Check individual facts consistently across both runs before claiming a recall gain.
-
-**Decision.** Keep the baseline default. Test shorter queries with the original insurer filter first, then combine them with the wording filter to separate their effects. Before reporting a general improvement, freeze the best configuration and validate on unseen questions from additional insurers.
-
-## Q1 — Remove redundant product names from search
-
-**Hypothesis.** With only one product in the ACKO candidate set, the product name can favor general introductions over specific clauses. Removing it may improve retrieval without changing the index.
-
-**Method.** A deterministic rule removed phrases such as “under my ACKO Health III policy” or substituted “the insurer” where a subject was needed. The search for question 2 became “What are the conditions for domiciliary treatment coverage?” Only retrieval queries changed from baseline. No extra model call, index rebuild or document-type restriction was used.
-
-| Question | Recall, baseline → Q1 | Precision, baseline → Q1 |
-|---|---:|---:|
-| 1. Hospitalization expenses | 100% → 100% | 50% → 100% |
-| 2. Domiciliary treatment | 0% → 75% | 0% → 100% |
-| 3. Second opinion | 0% → 100% | 0% → 100% |
-| 4. Preventive check-up | 100% → 100% | 58.33% → 100% |
-| 5. Pre-existing diseases | 100% → 100% | 100% → 75% |
-| 6. Excluded providers | 0% → 100% | 0% → 100% |
-| 7. Premium grace period | 100% → 100% | 33.33% → 63.89% |
-| 8. Portability | 100% → 100% | 91.67% → 91.67% |
-| 9. Moratorium | 100% → 100% | 100% → 100% |
-| 10. Claim registration | 50% → 100% | 0% → 83.33% |
-
-**Evidence.** Recall rose on four questions and held steady on six. Precision improved on seven, held steady on two and declined on question 5, where the judge marked ranks 1 and 4 relevant. For question 2 the main passage moved from rank 15 to first. The top four still omitted the reimbursement-only requirement. Question 9 now contains the 60-month rule at rank 1. Question 10 includes the actual registration clause at rank 3.
-
-**Independent check.** A complete reference passage occurred in a single top-four chunk for 8/10 questions versus 3/10 at baseline, after whitespace normalization. This exact-text check misses paraphrases and evidence split across chunks.
-
-**Decision.** Keep Q1 as the leading pilot configuration. The rule was developed on this dataset. For insurers with several products, retain the product constraint to avoid mixing plans. Validate on unseen policies and questions before changing the agent. Compare M2 against both Q1 and baseline to isolate the extra effect of restricting document type.
+Ten questions on one ACKO plan were used to set up the tests. They suggested that a plan's name in the query pulls up general introductions instead of the clause that answers the question. H2 tests that idea properly. The pilot is too small to report scores from.
 
 ## Dataset expansion — before multi-insurer evaluation
 
@@ -83,42 +23,32 @@ The 200 cases cover benefits (36), claims (27), waiting periods (26), exclusions
 
 All 225 excerpts matched the normalized text on their cited pages. No exact duplicate questions, repeated identical passages or shared insurers between splits were found. Templated terms may still be similar across insurers. The second DeepSeek pass reported 140 keeps, 59 revisions and one flag. Seven targeted corrections including the flag were applied before export. Total provider-reported generation and review cost including the trial was about $0.0263.
 
-The pilot scores above apply only to the 10 ACKO questions. The expanded development baseline below starts a separate series.
+Twelve expected answers were corrected later, after checking failures against the policy pages (E1). All retriever scores in B1 to P1 use the corrected answers.
 
-## B1 — Expanded development baseline
+## Retriever steps at a glance (120 development questions)
 
-Use this run as the reference for development experiments. The earlier ACKO runs use different questions and cannot establish a gain or loss against B1. The 80 held-out cases remain unscored.
+| Run | Change | Recall | Precision |
+|---|---|---:|---:|
+| B1 | 4 closest chunks, insurer known | 71.4% | 63.7% |
+| M1 | B1, only the right plan | 73.1% | 62.8% |
+| R1 | B1, local BGE reranker, best 4 of 8 | 79.7% | 79.0% |
+| C1 | Cohere reranker instead of BGE | 81.2% | 81.5% |
+| C2 | Best 4 of 20 | 88.3% | 84.5% |
+| C3 | Only the right plan | 88.8% | 87.1% |
+| H1 | Keyword search added | 94.3% | 89.1% |
+| **H2** | **Plan name hidden from the reranker** | **96.2%** | **94.8%** |
+| H3 | H2, 5 passages kept | 96.9% | 95.4% |
+| P1 | H2, parent-child chunks | 95.6% | 96.6% |
 
-| Development group | Questions | Contextual recall | Contextual precision |
-|---|---:|---:|---:|
-| All | 120 | 81.39% | 59.95% |
-| Single insurer, four chunks | 114 | 81.29% | 60.77% |
-| Two insurers, eight interleaved chunks | 6 | 83.33% | 44.40% |
+All 200 questions, B1 to the app's current search (H2 on Qdrant): recall 69.1% to 95.8% (+20.6 to +32.9), precision 60.8% to 95.5% (+29.2 to +40.2). On the 80 held-out questions: 65.6% to 95.1%, and 56.4% to 95.7%.
 
-One run with original queries, known insurer filters, no product filter or reranker, text-embedding-3-small and DeepSeek V4 Flash. Each question contributes equally. The report verified the saved queries, expected answers, insurer order, verdict counts and averages. Reproduce the offline breakdown and scores.csv with `python evals/deepeval/report_development.py`.
+## B1 — Original search
 
-Of 504 ranked passages, 80 came from other products under the same insurer, affecting 41 questions. This indicates a candidate for testing product-aware retrieval. It does not establish that each passage was irrelevant. Waiting-period questions scored 68.75% recall and 44.10% precision. Multi-section questions scored 72.22% and 41.67%.
+Original questions, known insurer, no plan filter or reranker, text-embedding-3-small. 30 of the 120 questions had zero recall. Of 504 passages, 80 came from another plan of the same insurer, affecting 41 questions.
 
-Raw scores include 18 zero-recall and 21 zero-precision cases. Cases 017, 042, 056 and 067 received full recall but zero precision. In 017, the judge credited a 24-month exclusion as evidence for a 30-day waiting period. Review judge reliability before using changes for external claims. Keep the raw run intact.
+## M1 — Only the right plan
 
-## M1 — Known product and insurer on expanded development
-
-**Question.** Does restricting each insurer lookup to the intended product improve retrieval? This experiment uses the product labels in the reference metadata. It evaluates search with correct routing supplied. The agent still uses its original search defaults. Product names can cover more than one UIN.
-
-| Group | Cases | B1 recall | M1 recall | B1 precision | M1 precision |
-|---|---:|---:|---:|---:|---:|
-| All development | 120 | 81.39% | 80.56% | 59.95% | 61.02% |
-| Previously included another product | 41 | 85.37% | 81.71% | 58.85% | 62.14% |
-| Single insurer | 114 | 81.29% | 80.85% | 60.77% | 61.65% |
-| Comparisons | 6 | 83.33% | 75.00% | 44.40% | 49.03% |
-
-**Controls.** All 120 original questions, answers, judge settings and retrieval depths were unchanged. Each of the 126 lookups used exactly one insurer and its own known product. We reused baseline verdicts for the 78 cases with identical ranked inputs and rescored 42. Case 120 changed one same-product passage at rank 7 despite having no previous product mismatch. Its change should not be attributed to removing off-product passages.
-
-**Outcome.** Off-product results fell from 80 of 504 (15.87%) to zero. On unrounded means, precision rose 1.06 percentage points (18 improved, 8 declined) and recall fell 0.83 points (4 improved, 5 declined). Within the 41 affected questions, precision rose 3.29 points and recall fell 3.66 points. Results are descriptive and include judge errors.
-
-**Evidence audit.** In 008 the original judge credited National Mediclaim for a New National Parivar Mediclaim question. In 060 it credited Digit Health Insurance for a Digit Health Care Plus question. Both lost full recall after filtering. These two cases reveal missing evidence for the intended product and misleading credit in B1. In 015 three off-product passages were displaced and the intended waiting-period exceptions appeared at rank two. Its recall rose from zero to full credit.
-
-**Decision.** Keep filtering available for confirmed products. Evaluate product recognition separately before changing the live agent. Check product identity in relevance judgments and compare both runs using the same revised rubric. Leave the 80 test questions untouched.
+Wrong-plan passages fell from 80 to zero, but recall (-3.3 to +6.7) and precision (-4.5 to +2.5) did not clearly change. The filter alone does not bring the right clause into the top four. It was kept for confirmed plans, because text from the wrong plan can give a wrong answer.
 
 ## Product Match Rate audit — B1 vs M1
 
@@ -142,50 +72,48 @@ We captured 40 results per known insurer using each original development questio
 
 For each reference, count normalized word positions in matching runs of at least 12 consecutive tokens in chunks from the same PDF and page. Overlapping hits count once. A question clears a threshold only if every reference clears it. The 12-token threshold is a diagnostic choice. The reference windows include unrelated text, and other pages can support an answer. This measures reference overlap, not answer correctness or contextual recall.
 
-| Candidates per insurer | References hit / 135 | Questions hitting every reference / 120 | At least half of each reference / 120 | Every reference hit among 18 zero-recall questions |
-|---:|---:|---:|---:|---:|
-| 4 | 70 | 60 | 46 | 0 |
-| 10 | 94 | 82 | 66 | 3 |
-| 20 | 108 | 93 | 76 | 6 |
-| 40 | 124 | 109 | 94 | 15 |
+| Candidates per insurer | References hit / 135 | Questions hitting every reference / 120 | At least half of each reference / 120 |
+|---:|---:|---:|---:|
+| 4 | 70 | 60 | 46 |
+| 10 | 94 | 82 | 66 |
+| 20 | 108 | 93 | 76 |
+| 40 | 124 | 109 | 94 |
 
-At 40, 11 of 18 baseline failures reached at least half of each reference. Cases 015, 098 and 104 still missed the reference. Among questions with two references, 9/15 hit both by 40 versus 4/15 by 20. Test reranking 20 and 40 candidates down to four per insurer, and compare latency and final judged scores before adopting a depth.
+Among questions with two references, 9/15 hit both by 40 versus 4/15 by 20. Test reranking 20 and 40 candidates down to four per insurer, and compare latency and final judged scores before adopting a depth.
 
-## R0 and R1 — Local BGE reranking
+## R1 — Local BGE reranking
 
-R0 reordered B1's four passages and improved contextual precision by 13.71 points. R1 selected four from eight per insurer, raising contextual recall by 4.58 points and precision by 16.02 points over B1. Median retrieval latency rose from 287 ms to 3,127 ms on local CPU. No live search settings changed.
+Keeping the best 4 of 8 raised recall by 8.3 points (+2.2 to +14.7) and precision by 15.3 (+9.1 to +22.0). Median search time rose from 287 ms to 3,127 ms on a local CPU.
 
-## C0 and C1 — Cohere Rerank 5 Fast
+## C1 — Cohere Rerank 5 Fast
 
-Using BGE's exact candidate pools, C1 (8 → 4) reached 87.64% recall and 78.57% precision at an estimated 863 ms median. Quality is statistically tied with R1 and clearly above B1. No live search settings changed.
+Same candidates as R1. Quality is tied with BGE, at an estimated 863 ms.
 
-## C2 — Cohere with 20 candidates
+## C2 — 20 candidates
 
-C2 (20 → 4) reached 92.92% recall and 78.79% precision at an estimated 893 ms median. Recall is probably better than C1 and precision is unchanged. No live search settings changed.
+Recall rose by 7.1 points (+2.1 to +12.5). Precision did not clearly change. About 893 ms.
 
-## C3 — Product filter with Cohere
+## C3 — Plan filter with Cohere
 
-With the plan supplied by the benchmark, C3 reached 93.75% recall, 82.42% precision and 100% PMR at an estimated 892 ms median. All-reference hits rose from 81 to 90 against C2, with none lost. No live search settings changed.
+Questions with every reference passage found rose from 81 to 90, with none lost. The judged gains are within chance. About 892 ms.
 
 ## H1 — Hybrid search
 
-Adding 20 BM25 candidates to C3 reached 95.56% recall and 85.22% precision at an estimated 955 ms median. All-reference hits rose from 90 to 103, with none lost. No live search settings changed.
+Adding 20 BM25 candidates raised recall by 5.6 points (+1.9 to +9.9). Questions with every reference passage found rose from 90 to 103, with none lost. About 955 ms.
 
-## Final — Held-out test
+## H2 — Plan name hidden from the reranker
 
-One run on the 80 reserved questions: recall 73.75% to 93.12%, precision 50.83% to 83.31%. The set is now used and must not guide tuning.
+Only the reranker's query changed: "In the Niva Bupa Aspire policy, what does 'Renewal' mean?" became "What does 'Renewal' mean?". Vector and keyword search still use the full question, and the plan filter still applies.
 
-## H2 — Plan name removed before reranking
-
-On development, precision rose from 85.22% to 90.19% and recall from 95.56% to 97.50%. On the 80 held-out questions it later scored 97.50% recall and 92.06% precision.
+Precision rose by 5.8 points (+2.5 to +9.4), up on 26 questions and down on 6. The recall gain of 1.9 (-0.4 to +4.9) is within chance. 112 passages were swapped. Of those dropped, 58 contained the plan's name in their text, such as title pages and page headers. Of those that replaced them, 6 did.
 
 ## H3 — Five passages kept
 
-Recall 98.13%, precision 89.86%, all references hit on 111 of 120 questions, up from 105. Scores were tied with four passages, so the retriever stays at four (H2).
+Every reference passage was found for 111 of 120 questions, up from 105. Scores were tied with four passages, which cost less, so the app keeps four.
 
 ## P1 — Parent-child chunking
 
-Three parents reached 97.08% recall and 94.08% precision, a statistical tie with H2 at similar text length. On all 200 questions, precision was 95.44% against 90.94% for H2, and recall 96.58% against 97.50%. The precision gain is larger than chance and the recall change is not. Parent-child covered less reference text, so the choice is open.
+Three parents tied with H2 on recall (-5.0 to +3.8) and precision (-1.5 to +5.1) and covered less of the reference text. On the 80 held-out questions it scored 92.5% and 94.8%. Not adopted.
 
 ## G1 — Generator alone
 
@@ -231,7 +159,7 @@ The contextual relevancy gain is larger than chance. Faithfulness and answer rel
 
 ## A1 — H2 and the shorter-answer instruction in the app
 
-The agent now uses H2 (`src/ai_security/search.py`) and the G4 instruction. Given the same question and plan, it returned the same four passages as H2 on all 190 single-insurer questions. `app_check.py` then ran the real agent on all 200 questions without supplying the plan, guardrails off. It searched the right plan on 200, hit every reference on 181 (H2 172, original search 92, though the app can search more than once), and had all expected numbers on 115 of 122 (113 and 88). Every question names its plan clearly.
+The agent now uses H2 (`src/ai_security/search.py`) and the G4 instruction. Given the same question and plan, it returned the same four passages as H2 on all 190 single-insurer questions. `app_check.py` then ran the real agent on all 200 questions without supplying the plan, guardrails off. It searched the right plan on 200, hit every reference on 181 (H2 172, original search 92, though the app can search more than once), and had all expected numbers on 115 of 122. After the corrections in E1, the current app has them on 120 of 126, against 86 for the original search. Every question names its plan clearly.
 
 Sections above that say the agent is unchanged describe the time of that experiment. Reruns of the generator and triad scripts use the agent's current instructions.
 
@@ -252,6 +180,8 @@ Search setup H2 with the plan supplied. Only the database, then only the embeddi
 | Same, after adding keyword search | 191 | 191 | 191 |
 | Median vector search time | 16 ms | 325 ms | 326 ms |
 
+Recall and precision here were measured before the corrections in E1.
+
 Small to large, 95% range: recall +0.5 points (-0.5 to +1.8), precision +0.7 (-0.1 to +1.8).
 
 The last three rows come from `rag_triad.py`, which wrote new answers for each setup. Chroma and Qdrant with small gave
@@ -262,3 +192,26 @@ Decision: keep small. Large is clearly better alone, but keyword search and the 
 The app now searches Qdrant because quality is equal and it can be hosted. Chroma stays as the local copy
 (`VECTOR_DB=chroma`). Run with `qdrant_compare.py` (needs `qdrant-client`,
 `QDRANT_URL` and `QDRANT_API_KEY`).
+
+## E1. Correctness of the final answers (GEval)
+
+`correctness.py` compares the answers saved by `app_check.py` with the expected answers. An answer passes if its main answer is right, even if one condition is missing. The judge was first tried on 10 real and 4 deliberately broken answers, three times each, and was right every time.
+
+- First score: 187 of 200. Failures were read against the policy pages, and 12 expected answers turned out to be wrong or incomplete. They were corrected and every saved run was marked again. Mostly failures were checked, so this leans in the app's favour.
+- After the corrections, four runs scored 195, 192, 192 and 191. The first and third used the same instructions, and 7 questions still changed between them. The second tried an instruction to keep the user's own words in searches, which made no measurable difference and was removed. The last is the current app.
+- Remaining failures are mostly misread table rows or columns, lists split between chunks, and answers that leave out the main point.
+
+## N1. Questions the documents do not answer (GEval)
+
+`not_found.py` asks 30 questions three times: 20 with no answer in the documents and 10 controls that have one.
+
+| Type | Before | After |
+|---|---:|---:|
+| Detail not in the documents | 26 of 30 | 29 of 30 |
+| Question assumes a benefit that is not there | 15 of 15 | 15 of 15 |
+| Plan not in the app | 15 of 15 | 15 of 15 |
+| Controls | 29 of 30 | 30 of 30 |
+
+Before, the app sometimes said "not covered" when the documents were silent, or said it found nothing without searching. Two instructions were added to the agent. Six weak questions, ten tries each, went from 44 to 57 of 60. Five of the 200 questions that looked worse scored 39 of 50 without the instructions and 40 of 50 with them, so there is no sign of a side effect overall, although one of them (148) fell from 6 to 3 of 10.
+
+The instructions were written after seeing these questions fail, so new questions are needed for an independent check. A stricter reading by hand gives 52 → 57 of 60 instead of 56 → 59.
