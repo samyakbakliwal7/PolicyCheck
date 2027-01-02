@@ -33,6 +33,7 @@ class Record(BaseCallbackHandler):
                            fast_calls=0, router_failures=0,
                            input_tokens=0, output_tokens=0, cost=0.0)
         self.steps = []
+        self.saved = False
         self.model_started = {}
         self.lock = threading.Lock()  # searches run at the same time
 
@@ -63,6 +64,7 @@ class Record(BaseCallbackHandler):
         self.add(model_calls=1)
 
     def save(self, status, error=None):
+        self.saved = True
         line = dict(self.facts, status=status, error=type(error).__name__ if error else None,
                     seconds=round(self.now(), 3), **self.counts, steps=self.steps)
         try:

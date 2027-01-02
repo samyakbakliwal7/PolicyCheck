@@ -18,8 +18,12 @@ Usage:
     python -m ai_security.agent_app --unguarded   # same agent, no guardrails
 """
 
+import asyncio
+import logging
 import sys
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Literal
 
@@ -52,6 +56,10 @@ CASES_PER_SEARCH = 5
 # Without a limit, a confused or manipulated agent could loop forever and run up the bill.
 MAX_STEPS = 8
 GAVE_UP = "Sorry, I couldn't complete that request. Please ask a more specific question."
+MAX_WAIT = 60  # seconds before a stuck question is abandoned
+MAX_USERS = 32  # questions worked on at the same time; more than this wait their turn
+FAILED = "Sorry, something went wrong. Please try again."
+log = logging.getLogger("agent_app")
 
 # Insurers we have policy documents for, and their products (from insurance-docs/_manifest/).
 # Court cases exist for more insurers than this.
@@ -229,11 +237,13 @@ def user_messages(history, question):
     return "\n".join(f"{n}. {line}" for n, line in enumerate(lines, 1))
 
 
-def restore(graph, thread, history):
-    """Put the chat back to how it was before a turn that was blocked or failed."""
-    graph.checkpointer.delete_thread(thread["configurable"]["thread_id"])
-    if history:
-        graph.update_state(thread, {"messages": history}, as_node="model")
+@lru_cache
+def shared_loop():
+    """The one event loop that runs every question. NeMo's rails crash or hang if several threads each use their own."""
+    loop = asyncio.new_event_loop()
+    loop.set_default_executor(ThreadPoolExecutor(MAX_USERS))
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    return loop
 
 
 @lru_cache
@@ -256,6 +266,8 @@ def get_agent(guarded=True, show_steps=False):
             return GAVE_UP
         finally:
             record.add_step("agent", start)
+            if record.saved:  # the user stopped waiting, so nobody else will clear this turn
+                graph.checkpointer.delete_thread(inputs["thread"]["configurable"]["thread_id"])
         return str(state["messages"][-1].text)
 
     agent = RunnableLambda(run)
@@ -265,36 +277,60 @@ def get_agent(guarded=True, show_steps=False):
     return graph, agent
 
 
+_starting = threading.Lock()
+
+
 def ask(question: str, guarded: bool = True, show_steps: bool = False, thread_id: str | None = None) -> str:
-    """Pass the same thread_id to continue a chat. Without one, the question starts a new chat."""
-    graph, agent = get_agent(guarded, show_steps)
-    thread = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
-    history = graph.get_state(thread).values.get("messages", [])
+    """Pass the same thread_id to continue a chat. Without one, the question starts a new chat.
+
+    Safe to call from several threads at once. Raises if something fails; reply() is the version for users.
+    """
+    with _starting:  # two first questions must not build two agents, each with its own memory
+        graph, agent = get_agent(guarded, show_steps)
+        loop = shared_loop()
+    chat = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
+    history = graph.get_state(chat).values.get("messages", [])
+    # Each turn runs on its own copy of the chat. It joins the chat only if the user saw the agent's own answer,
+    # so a blocked answer, a half-finished search or a late reply never reaches the memory.
+    turn = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    if history:
+        graph.update_state(turn, {"messages": history}, as_node="model")
     record = usage_log.start(guarded=guarded, follow_up=bool(history))
     answer = error = None
     messages = user_messages(history, question)
     router.start(messages)
+    work = asyncio.run_coroutine_threadsafe(
+        agent.ainvoke({"input": messages, "question": question, "thread": turn}), loop)
     try:
-        result = agent.invoke({"input": messages, "question": question, "thread": thread})
+        result = work.result(MAX_WAIT)
         answer = result["output"] if isinstance(result, dict) else result
         return answer
     except Exception as problem:
+        work.cancel()
         error = problem
         raise
     finally:
-        # Remember a turn only if the user saw the agent's own answer. Otherwise a blocked answer
-        # would stay in memory, and a half-finished search would break the next question.
-        saved = graph.get_state(thread).values.get("messages", [])
-        kept = len(saved) > len(history) and saved[-1].text == answer
-        if len(saved) > len(history) and not kept:
-            restore(graph, thread, history)
+        new = graph.get_state(turn).values.get("messages", [])[len(history):]
+        kept = bool(new) and not error and new[-1].text == answer
+        if kept:
+            graph.update_state(chat, {"messages": new}, as_node="model")
         status = "error" if error else "answered" if kept else "gave up" if answer == GAVE_UP else "refused"
         ran = [s for s in record.steps if s["step"] == "agent"]
         if guarded and ran:
             record.add_step("output guardrail", ran[0]["start"] + ran[0]["seconds"])
-        elif guarded:
+        elif guarded and not error:
             record.add_step("input guardrail", 0)
         record.save(status, error)
+        graph.checkpointer.delete_thread(turn["configurable"]["thread_id"])
+
+
+def reply(question: str, **options) -> str:
+    """ask(), but a failure becomes a plain message instead of an error."""
+    try:
+        return ask(question, **options)
+    except Exception as problem:
+        log.error("question failed: %s", type(problem).__name__)  # never the text, which can reveal health details
+        return FAILED
 
 
 if __name__ == "__main__":
@@ -304,4 +340,4 @@ if __name__ == "__main__":
     print(f"Insurance agent ({'GUARDED' if guarded else 'UNGUARDED'}). Type 'exit' to quit.\n")
     while (q := input("You: ").strip()).lower() not in {"exit", "quit"}:
         if q:
-            print("Bot:", ask(q, guarded, show_steps=True, thread_id=chat), "\n")
+            print("Bot:", reply(q, guarded=guarded, show_steps=True, thread_id=chat), "\n")
