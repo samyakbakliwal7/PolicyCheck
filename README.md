@@ -4,7 +4,7 @@
 
 Policy documents are long and technical, and misreading one can cost someone a claim. PolicyCheck searches 64 policy documents from 19 insurers and 682 consumer commission decisions, then explains the answer in plain language. It is independent of every insurer and never promises that a claim will be paid.
 
-`Python` · `LangGraph` · `Qdrant` · `NeMo Guardrails` · `DeepEval` · `promptfoo` · `DeepSeek V4.1 Flash` · `Cohere Rerank`
+`Python` · `LangGraph` · `Qdrant` · `NeMo Guardrails` · `DeepEval` · `promptfoo` · `DeepSeek V4.1 Flash` · `Cohere Rerank` · `Jev`
 
 ## Example
 
@@ -49,6 +49,13 @@ Measured on 200 questions covering 29 plans.
 | Attacks split across two messages that were blocked | 4 of 4 (1 of 4 before the fix) |
 | Ordinary questions wrongly blocked by the input guardrail | 0 of 40 |
 
+| Speed and cost, 40 questions with guardrails on | Before | Now |
+|---|---:|---:|
+| Typical wait (p50) | 8.3 s | **5.7 s** |
+| Slow cases (p95) | 11.9 s | **8.4 s** |
+| Answered | 39 of 40 | **40 of 40** |
+| Average cost per question | $0.00135 | $0.00157 |
+
 These are offline tests. In the first table, search was given the right plan and answers were given the right text, so each part is measured on its own. An LLM wrote the 200 questions and judged the first table, the correct answers, the no-answer test and the attacks. The no-answer and security sets are small. The method and limits are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md).
 
 ## How it works
@@ -60,8 +67,8 @@ flowchart TD
     I -- safe --> A[LangGraph agent<br/>with chat memory]
     A --> P[Policy search]
     A --> C[Claim case search]
-    P --> T{{Tool-result guardrail<br/>drops unsafe text}}
-    C --> T
+    P --> A
+    C --> T{{Court-case guardrail<br/>drops unsafe text}}
     T --> A
     A --> O{{Output guardrail}}
     O -- unsafe --> X
@@ -80,8 +87,9 @@ flowchart LR
 ```
 
 - **Agent:** decides what to search, can search again, and stops after about three rounds.
+- **Model routing:** Jev, a small decision model, guesses how long the answer will be while the input guardrail runs. Long answers are written by OpenRouter's fastest hosts, and short ones by the default hosts.
 - **Memory:** follow-up questions work. Blocked messages are never remembered.
-- **Three guardrails:** they check the question, every search result, and the answer. The middle one stops instructions hidden inside a document from reaching the agent.
+- **Three guardrails:** they check the question, every court case the search returns, and the answer. Policy passages are not checked, because the PDFs come from the insurers' official sites.
 
 ## Decisions the tests led to
 
@@ -92,6 +100,7 @@ flowchart LR
 | Check the whole chat, not just the newest message | Three of four split attacks got through otherwise |
 | Use Qdrant instead of local ChromaDB | Same quality on 200 questions, and it can be hosted |
 | Stay with the small embedding model | The large one gained under 1 point, within noise, because reranking already closed the gap |
+| Use faster hosts only for long answers | Writing them took 1.5 s instead of 3.7 s, with no clear change in quality. Short answers gain little |
 | Keep 4 passages instead of 5 | Scores tied, and 5 cost more |
 
 Every experiment, including the ones that failed, is in the [experiment log](evals/deepeval/EXPERIMENTS.md).
@@ -128,7 +137,7 @@ python -m ai_security.copy_to_qdrant          # copy both indexes to Qdrant
 python -m ai_security.agent_app               # add --unguarded to compare without guardrails
 ```
 
-Set `VECTOR_DB=chroma` to search the local copy instead of Qdrant.
+Set `VECTOR_DB=chroma` to search the local copy instead of Qdrant, or `ROUTE_LONG_ANSWERS=0` to write every answer on the default hosts.
 
 ## Tests
 
@@ -137,6 +146,7 @@ python -m pytest                                          # offline tests, no AP
 python evals/deepeval/retriever.py --name my_change       # search quality (paid)
 python evals/deepeval/app_check.py --name my_change       # the full agent (paid)
 python evals/deepeval/correctness.py --name my_change     # are those answers right? (paid)
+python evals/operational/speed.py --name my_change        # speed and cost of 40 questions (paid)
 ```
 
 The [evaluation guide](evals/deepeval/README.md) covers the rest, and the [red-team guide](evals/promptfoo/README.md) covers the attacks.
@@ -146,8 +156,9 @@ The [evaluation guide](evals/deepeval/README.md) covers the rest, and the [red-t
 ```
 src/ai_security/     agent, search, guardrail integration and data pipeline
 guardrails/          rules for the question and the answer
-tool_guardrails/     rules for search results
+tool_guardrails/     rules for court cases
 evals/deepeval/      quality tests and experiment log
+evals/operational/   speed and cost test
 evals/promptfoo/     red-team attacks
 tests/               offline tests
 ```
@@ -156,6 +167,7 @@ tests/               offline tests
 
 - If no insurer is named, the agent sometimes picks one as an example instead of asking first.
 - Chat memory lasts until the app closes. A hosted version needs a database for it.
+- Speed was measured one question at a time, not with several users at once.
 - Court case search has not been measured yet.
 - It sometimes misreads a table, or misses part of a list that was split between two passages.
 - A person still needs to check a sample of the test questions.

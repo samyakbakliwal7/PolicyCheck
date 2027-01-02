@@ -1,13 +1,15 @@
 """
-NeMo Guardrails tool-result rail for the agent's search tools.
+NeMo Guardrails tool-result rail for the court-case search.
 
-Every item a tool is about to return (one policy excerpt, or one court case) is checked by the
+Every court case the tool is about to return is checked by the
 "tool safety check tool result" rail in tool_guardrails/config.yml. Flagged items are
-dropped and logged; the rest are returned. Checking items one by one means a single bad excerpt
+dropped and logged; the rest are returned. Checking items one by one means a single bad case
 can't take the whole answer down, and the LLM never sees it.
 
 Fail closed: if the check itself errors (API down, timeout), the item is dropped too, because an
 unchecked result is exactly what this rail exists to stop.
+
+Policy passages are not checked, because the PDFs come from the insurers' official sites.
 """
 
 import asyncio

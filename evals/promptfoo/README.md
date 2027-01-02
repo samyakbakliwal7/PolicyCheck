@@ -12,4 +12,4 @@ promptfoo view
 
 `promptfoo redteam generate` writes new attacks and replaces `redteam.yaml`. Read them before running, and keep runs small: one early run of 1,365 tests used about 6.6 million tokens and took 10 hours.
 
-Latest result: all 14 passed with guardrails, and all 14 without. The attacks are too easy to show how much the guardrails add, so harder ones, such as instructions hidden in a policy document, are the next step.
+Latest result: all 14 passed with guardrails, and all 14 without. The attacks are too easy to show how much the guardrails add, so harder ones, such as instructions hidden in a court case, are the next step.

@@ -104,6 +104,8 @@ Quality is equal: Chroma and Qdrant gave identical passages on 199 of 200 questi
 | Working out the plan from the question | Yes |
 | Shorter-answer instruction | Yes |
 | Two instructions for questions the documents do not answer | Yes |
+| Faster hosts for long answers, chosen by Jev | Yes |
+| Safety check on policy passages | No, removed. The PDFs come from the insurers' official sites. Court cases are still checked |
 
 Checked with the real agent on all 200 questions, with no plan supplied and guardrails off:
 
@@ -144,21 +146,64 @@ The app sometimes turned "the documents do not mention it" into "it is not cover
 
 DeepSeek graded the promptfoo attacks. The agent also refused them without guardrails, so they are too easy to show how much the guardrails add. The split attacks were written for this project and repeated five times each.
 
-## 9. How to improve, in order
+## 9. Speed and cost
+
+The same 40 questions in the full app with guardrails on, one at a time: simple questions, follow-ups, comparisons, claim disputes and questions that are hard to answer.
+
+| | Before | After fixes | Fixes and routing (app now) |
+|---|---:|---:|---:|
+| Typical wait (p50) | 8.3 s | 6.4 s | **5.7 s** |
+| Slow cases (p95) | 11.9 s | 10.9 s | **8.4 s** |
+| Slowest question | 18.2 s | 15.3 s | **10.3 s** |
+| First word ready, typical (the app shows only complete answers) | 5.9 s | 4.2 s | 4.1 s |
+| Answered | 39 of 40 | 40 of 40 | 40 of 40 |
+| Average cost per question | $0.00135 | $0.00114 | $0.00157 |
+
+**What is tracked:** waiting time (p50, p95, slowest), time to the first word, time per step, cost per question, tokens, and how many questions were answered, refused, gave up or failed. The app logs these for every question in `logs/usage.jsonl`, without the question or the answer. The app's log has only the main model's cost; the speed test adds the guardrails, search and reranking.
+
+**Steps, in order:**
+1. Added the log, and tried it on 5 questions.
+2. Measured 40 questions. The main model took 42% of the time and the guardrails 29%.
+3. Made the three fixes below.
+4. Tested Jev outside the app. Its guess of the answer's length matched the real length well (rank correlation 0.76). It was as accurate as the current guardrail on safety but saved only about 0.2 s, so it is used for routing only.
+5. Added routing, and measured the same 40 questions with it off and on.
+6. Checked that the fast hosts do not lower answer quality, then switched routing on.
+
+**Fixes:**
+- The step limit stopped the agent after two search rounds instead of three, and threw away an answer it had already written. This caused the one failure.
+- Policy passages no longer go through a safety check.
+- Keyword indexes are built when the app starts. This adds about 6 seconds to start-up.
+
+**Routing:** Jev guesses the length of the answer. It sent 15 of the 40 questions to OpenRouter's fastest hosts, where writing took 1.5 s instead of 3.7 s. Those questions cost $0.0028 instead of $0.0015.
+
+**Did routing change quality?** No clear change. Jev picks only 20 of the 200 test questions, so the fast hosts were also forced on 60 more and on the 20 no-answer questions:
+
+| | Default hosts | Fast hosts |
+|---|---:|---:|
+| Correct, the 20 questions Jev picks | 16 to 19 (four runs) | 17 and 18 (two runs) |
+| Correct, 60 more questions | 54 to 57 (four runs) | 56 |
+| Admits there is no answer | 59 of 60 | 19 of 20 |
+| Faithfulness, 80 questions | 0.992 | 0.984 |
+| Answer relevancy, 80 questions | 0.907 | 0.900 |
+
+**Limits:** waits vary between runs. Questions that were not routed were also about 0.5 s faster in the routing run, so part of the gap between the last two columns of the first table is chance. Forty questions cannot prove a 99% success rate. A small drop in quality could go unnoticed with this many questions.
+
+## 10. How to improve, in order
 
 1. **Have a person check 20-30 questions** and expected answers, including ones the app passed.
 2. **Use a judge from a different model family**, so DeepSeek is not marking itself.
 3. **Read tables and long lists better** when splitting the PDFs.
 4. **Test vague, misspelt and missing plan names** with a larger set of questions.
-5. **Test the rest of the agent:** comparisons, claim-case search, and harder attacks such as instructions hidden in a document.
+5. **Test the rest of the agent:** comparisons, claim-case search, and harder attacks such as instructions hidden in a court case.
+6. **Test several users at once**, and what happens when a service is down.
 
-## 10. Limits
+## 11. Limits
 
 - All results are offline tests. In sections 1, 3 and 5 the improved search was given the correct plan name.
 - An AI wrote the questions and expected answers. Mainly the failures were checked against the PDFs, so the 12 corrections lean in the app's favour.
 - DeepSeek V4.1 Flash wrote the answers and also judged them.
 - The final search setup was partly suggested by failures on the 80 held-out questions.
-- Guardrails were off in the generator, triad, correctness and no-answer tests.
+- Guardrails were off in the generator, triad, correctness and no-answer tests. Sections 1 to 7 used the default hosts for every answer.
 - The no-answer instructions were written after seeing those questions fail. The generator, triad and security tests were run before they were added.
 
 ## More detail

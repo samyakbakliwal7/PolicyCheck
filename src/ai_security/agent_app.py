@@ -7,7 +7,7 @@ Agentic RAG (this file):  the LLM decides. It can rewrite the query, search one 
 
     question ──► [input rail] ──► agent ⇄ tools ──► [output rail] ──► answer
                                           ▲
-                              [tool-result rail] checks every search result
+                              [tool-result rail] checks every court case
                               before the LLM sees it (tool_guard.py)
 
 Each chat has a thread_id. LangGraph's checkpointer keeps that chat's messages in memory until the
@@ -20,36 +20,38 @@ Usage:
 
 import sys
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Literal
 
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableLambda
+from langchain_core.runnables.config import ContextThreadPoolExecutor
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 from nemoguardrails import RailsConfig
 from nemoguardrails.integrations.langchain.runnable_rails import RunnableRails
 
+from . import router, usage_log
 from .paths import PROJECT_ROOT
 from .build_claim_index import CLAIMS_COLLECTION
 from .ingest import load_manifest
 from .insurers import INSURER_NAMES
-from .llm import chat_model
-from .search import search_plan
+from .llm import FAST_MODEL, chat_model
+from .search import build_keyword_indexes, search_plan
 from .store import matching, open_collection
 from .tool_guard import filter_tool_results
 
 CASES_PER_SEARCH = 5
 
-# Max graph steps per question. Each search round = 2 steps (LLM call + tool call),
-# plus 1 for the final answer. 7 steps = at most 3 search rounds, then it must answer.
+# Max graph steps per question: at most 3 search rounds, then it must answer.
+# Each search round = 2 steps (LLM call + tool call), and the final answer = 1, so 3 rounds use 7 steps.
+# The limit is 8 because LangGraph checks it before it notices that the agent has finished. With 7, an
+# answer written after the third round was thrown away.
 # (One round can contain several searches if the LLM calls the tools in parallel.)
-# 5 was too tight once there were two tools: policy + cases in separate rounds, plus one
-# follow-up search, hit the limit and the user got a dead-end error.
 # Without a limit, a confused or manipulated agent could loop forever and run up the bill.
-MAX_STEPS = 7
+MAX_STEPS = 8
+GAVE_UP = "Sorry, I couldn't complete that request. Please ask a more specific question."
 
 # Insurers we have policy documents for, and their products (from insurance-docs/_manifest/).
 # Court cases exist for more insurers than this.
@@ -152,7 +154,10 @@ def make_agent(show_steps=False, guard_tools=True):
             return empty_message
         blocked = []
         if guard_tools:
-            items, blocked = filter_tool_results(tool_name, arguments, items)
+            with usage_log.step("result guardrail"):
+                usage_log.add(results_checked=len(items))
+                items, blocked = filter_tool_results(tool_name, arguments, items)
+                usage_log.add(results_withheld=len(blocked))
             if blocked and show_steps:
                 print(f"   🛡️  withheld {len(blocked)} result(s) from {tool_name}")
         text = "\n\n".join(items) if items else empty_message
@@ -165,14 +170,14 @@ def make_agent(show_steps=False, guard_tools=True):
         Use a short, specific query. To compare insurers or plans, call this once for each."""
         if show_steps:
             print(f"   🔎 search [{insurer} / {plan}]: {query}")
+        usage_log.add(searches=1)
         plans, message = choose_plans(insurer, plan)
         if not plans:
             return message
-        with ThreadPoolExecutor(len(plans)) as pool:
+        with ContextThreadPoolExecutor(len(plans)) as pool:
             found = pool.map(lambda name: search_plan(query, insurer, name), plans)
             passages = [p for group in found for p in group]
-        return guarded("search_policy_documents", {"query": query, "insurer": insurer, "plan": plan},
-                       passages, "No matching text found.")
+        return "\n\n".join(passages) or "No matching text found."
 
     claims = open_collection(CLAIMS_COLLECTION)
 
@@ -189,7 +194,9 @@ def make_agent(show_steps=False, guard_tools=True):
         if show_steps:
             print(f"   ⚖️  cases [{insurer}/{outcome}]: {query}")
         chosen = {k: v for k, v in (("insurer", insurer), ("outcome", outcome)) if v != "any"}
-        found = claims.similarity_search(query, k=CASES_PER_SEARCH, filter=matching(**chosen))
+        usage_log.add(searches=1)
+        with usage_log.step("case search"):
+            found = claims.similarity_search(query, k=CASES_PER_SEARCH, filter=matching(**chosen))
         cases = [
             f"[Case {m['decision_year']} | {m['commission']} | {m['insurer']} | {m['url']}]\n"
             f"Treatment: {m['condition']}\n"
@@ -207,6 +214,7 @@ def make_agent(show_steps=False, guard_tools=True):
         model=chat_model(),
         tools=[search_policy_documents, search_claim_cases],
         system_prompt=SYSTEM_PROMPT,
+        middleware=[router.use_fast_model(chat_model(model=FAST_MODEL))],
         checkpointer=InMemorySaver(),
     )
 
@@ -235,13 +243,19 @@ def get_agent(guarded=True, show_steps=False):
 
     def run(inputs: dict) -> str:
         """Send the newest question to the agent and return its final answer as text."""
+        record = usage_log.current()
+        start = record.now()
+        if guarded:
+            record.add_step("input guardrail", 0)  # everything before this point was the input rail
         try:
             state = graph.invoke(
                 {"messages": [{"role": "user", "content": inputs["question"]}]},
-                config={"recursion_limit": MAX_STEPS, **inputs["thread"]},
+                config={"recursion_limit": MAX_STEPS, "callbacks": [record], **inputs["thread"]},
             )
         except GraphRecursionError:
-            return "Sorry, I couldn't complete that request. Please ask a more specific question."
+            return GAVE_UP
+        finally:
+            record.add_step("agent", start)
         return str(state["messages"][-1].text)
 
     agent = RunnableLambda(run)
@@ -256,22 +270,37 @@ def ask(question: str, guarded: bool = True, show_steps: bool = False, thread_id
     graph, agent = get_agent(guarded, show_steps)
     thread = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
     history = graph.get_state(thread).values.get("messages", [])
-    answer = None
+    record = usage_log.start(guarded=guarded, follow_up=bool(history))
+    answer = error = None
+    messages = user_messages(history, question)
+    router.start(messages)
     try:
-        result = agent.invoke({"input": user_messages(history, question), "question": question, "thread": thread})
+        result = agent.invoke({"input": messages, "question": question, "thread": thread})
         answer = result["output"] if isinstance(result, dict) else result
         return answer
+    except Exception as problem:
+        error = problem
+        raise
     finally:
         # Remember a turn only if the user saw the agent's own answer. Otherwise a blocked answer
         # would stay in memory, and a half-finished search would break the next question.
         saved = graph.get_state(thread).values.get("messages", [])
-        if len(saved) > len(history) and saved[-1].text != answer:
+        kept = len(saved) > len(history) and saved[-1].text == answer
+        if len(saved) > len(history) and not kept:
             restore(graph, thread, history)
+        status = "error" if error else "answered" if kept else "gave up" if answer == GAVE_UP else "refused"
+        ran = [s for s in record.steps if s["step"] == "agent"]
+        if guarded and ran:
+            record.add_step("output guardrail", ran[0]["start"] + ran[0]["seconds"])
+        elif guarded:
+            record.add_step("input guardrail", 0)
+        record.save(status, error)
 
 
 if __name__ == "__main__":
     guarded = "--unguarded" not in sys.argv
     chat = str(uuid.uuid4())
+    build_keyword_indexes(POLICY_PRODUCTS)
     print(f"Insurance agent ({'GUARDED' if guarded else 'UNGUARDED'}). Type 'exit' to quit.\n")
     while (q := input("You: ").strip()).lower() not in {"exit", "quit"}:
         if q:

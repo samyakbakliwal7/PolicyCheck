@@ -1,8 +1,8 @@
-# Tool-result rail: checks every search result BEFORE the agent's LLM reads it.
+# Tool-result rail: checks every court case the search returns BEFORE the agent's LLM reads it.
+# Policy passages are not checked: the PDFs come from the insurers' official sites.
 #
 # The input/output rails in guardrails/config.yml only see the user's question and the final answer.
-# Text that comes back from the tools (policy PDF excerpts, court-case summaries) goes straight
-# into the agent's context, so a poisoned PDF or case could carry instructions to the LLM
+# Court-case summaries go straight into the agent's context, so a poisoned one could carry instructions to the LLM
 # (indirect prompt injection). This rail closes that gap.
 #
 # It runs on NeMo's IORails engine (tool rails aren't supported by the LangChain RunnableRails
@@ -23,8 +23,6 @@ rails:
   tool_result:
     # Per tool, keyed by the agent's tool names
     per_tool:
-      search_policy_documents:
-        - tool safety check tool result $model=main $variant=retrieved_content
       search_claim_cases:
         - tool safety check tool result $model=main $variant=retrieved_content
 

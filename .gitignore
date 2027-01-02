@@ -28,6 +28,10 @@ data/
 # Local diagram exports
 /.archify/
 
+# Timing and cost of each question
+/logs/
+/evals/operational/runs/
+
 # Local evaluation state
 .deepeval/
 .pytest_cache/

@@ -10,10 +10,12 @@ import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import requests
 
+from . import usage_log
 from .bm25 import BM25
 from .llm import BASE_URL, KEY_NAME
 from .store import COLLECTION, format_docs, matching, open_collection, read_all
@@ -43,9 +45,16 @@ def policy_store():
 def keyword_index(insurer, product):
     """The plan's chunks with their labels, and a keyword index over them. Built on first use."""
     from langchain_core.documents import Document
-    rows = read_all(policy_store(), matching(insurer=insurer, product=product))
-    docs = [Document(page_content=text, metadata=meta) for text, meta in rows]
-    return [format_docs([d]) for d in docs], BM25([d.page_content for d in docs])
+    with usage_log.step("keyword index (first use)"):
+        rows = read_all(policy_store(), matching(insurer=insurer, product=product))
+        docs = [Document(page_content=text, metadata=meta) for text, meta in rows]
+        return [format_docs([d]) for d in docs], BM25([d.page_content for d in docs])
+
+
+def build_keyword_indexes(products):
+    """Build every plan's keyword index when the app starts, so that no user waits for one."""
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda plan: keyword_index(*plan), [(i, p) for i, plans in products.items() for p in plans]))
 
 
 def rerank(query, passages):
@@ -68,7 +77,9 @@ def rerank(query, passages):
 
 def search_plan(query, insurer, product):
     """The best passages from one plan, each labelled with insurer, plan, file and page."""
-    by_meaning = policy_store().similarity_search(query, k=CANDIDATES, filter=matching(insurer=insurer, product=product))
+    with usage_log.step("vector search"):
+        by_meaning = policy_store().similarity_search(query, k=CANDIDATES,
+                                                      filter=matching(insurer=insurer, product=product))
     labelled, keywords = keyword_index(insurer, product)
     pool = list(dict.fromkeys([format_docs([d]) for d in by_meaning]
                               + [labelled[n] for n in keywords.top(query, CANDIDATES)]))
@@ -76,8 +87,10 @@ def search_plan(query, insurer, product):
         return []
     try:
         # The filter already guarantees the plan, and its name only distracts the reranker.
-        order = rerank(strip_plan(query, insurer, product), pool)
+        with usage_log.step("rerank"):
+            order = rerank(strip_plan(query, insurer, product), pool)
     except (requests.RequestException, KeyError, ValueError) as error:
         log.warning("reranker unavailable (%s), using search order", type(error).__name__)
+        usage_log.add(rerank_failures=1)
         order = range(len(pool))
     return [pool[i] for i in order[:KEEP]]
