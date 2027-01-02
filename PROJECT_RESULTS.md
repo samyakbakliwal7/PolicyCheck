@@ -188,6 +188,16 @@ The same 40 questions in the full app with guardrails on, one at a time: simple 
 
 **Limits:** waits vary between runs. Questions that were not routed were also about 0.5 s faster in the routing run, so part of the gap between the last two columns of the first table is chance. Forty questions cannot prove a 99% success rate. A small drop in quality could go unnoticed with this many questions.
 
+**Several users at once** (`evals/operational/several_users.py`): the same 20 questions at each level, twice at 10 users, in one copy of the app. Each user asks the next question as soon as the last is answered.
+
+| Users at once | Answered, before the fix | Answered, now | Typical wait (p50), now | Slow cases (p95), now |
+|---|---:|---:|---:|---:|
+| 1 | 20 of 20 | 20 of 20 | 6.1 s | 8.0 s |
+| 5 | 18 of 20 | **20 of 20** | 5.6 s | 8.2 s |
+| 10 | 33 of 40 | **40 of 40** | 5.7 s | 8.5 s |
+
+The failures were crashes in NeMo Guardrails, which every user's thread called at the same time. No unchecked answer was shown. All questions now run in one shared event loop. A stuck question is abandoned after 60 seconds, and a failure shows a plain message. More than 10 users has not been tested in the full app.
+
 ## 10. How to improve, in order
 
 1. **Have a person check 20-30 questions** and expected answers, including ones the app passed.
@@ -195,7 +205,7 @@ The same 40 questions in the full app with guardrails on, one at a time: simple 
 3. **Read tables and long lists better** when splitting the PDFs.
 4. **Test vague, misspelt and missing plan names** with a larger set of questions.
 5. **Test the rest of the agent:** comparisons, claim-case search, and harder attacks such as instructions hidden in a court case.
-6. **Test several users at once**, and what happens when a service is down.
+6. **Test what happens when a service is down**, such as Qdrant, the reranker or the model.
 
 ## 11. Limits
 

@@ -56,6 +56,11 @@ Measured on 200 questions covering 29 plans.
 | Answered | 39 of 40 | **40 of 40** |
 | Average cost per question | $0.00135 | $0.00157 |
 
+| 10 users at once, 40 questions | Before the fix | Now |
+|---|---:|---:|
+| Answered | 33 of 40 | **40 of 40** |
+| Typical wait (p50) | 6.1 s | 5.7 s |
+
 These are offline tests. In the first table, search was given the right plan and answers were given the right text, so each part is measured on its own. An LLM wrote the 200 questions and judged the first table, the correct answers, the no-answer test and the attacks. The no-answer and security sets are small. The method and limits are in [PROJECT_RESULTS.md](PROJECT_RESULTS.md).
 
 ## How it works
@@ -89,6 +94,7 @@ flowchart LR
 - **Agent:** decides what to search, can search again, and stops after about three rounds.
 - **Model routing:** Jev, a small decision model, guesses how long the answer will be while the input guardrail runs. Long answers are written by OpenRouter's fastest hosts, and short ones by the default hosts.
 - **Memory:** follow-up questions work. Blocked messages are never remembered.
+- **Several users at once:** every question runs in one shared event loop, because the guardrail library crashes when threads share it. A question joins the chat memory only after the user has seen its answer.
 - **Three guardrails:** they check the question, every court case the search returns, and the answer. Policy passages are not checked, because the PDFs come from the insurers' official sites.
 
 ## Decisions the tests led to
